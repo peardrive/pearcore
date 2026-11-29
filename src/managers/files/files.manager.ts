@@ -1,5 +1,5 @@
 import { createChild } from '../../logger.js';
-import { listDownloadRecords } from '../../utils/files.utils.js';
+import { listDownloadRecords, deleteFileRecord } from '../../utils/files.utils.js';
 import { parseFilePath } from '../../utils/parsers.utils.js';
 import { hex, randomNonce } from '../../utils/crypto.utils.js';
 import { FileEventBroadcaster } from './components/events.js';
@@ -430,9 +430,21 @@ export class SpaceFileManager {
       spaceDownloadTask.setKey(downloadKey);
       // assign the instance to key in order to map incomming streams to dedicated task instance
       this.downloadTasks.set(downloadKey, spaceDownloadTask);
-      // load the download record and start the task.
-      await spaceDownloadTask.setRecord(task);
-      await spaceDownloadTask.start();
+      // load the download record and start the task. A download that cannot resume (its half-written file is
+      // gone: the app was reinstalled mid-download, or the OS cleared it) is dropped with its registry row, so the
+      // file is asked for again when it is wanted. One such record must never stop the account from opening.
+      try {
+        await spaceDownloadTask.setRecord(task);
+        await spaceDownloadTask.start();
+      } catch (err: any) {
+        this.downloadTasks.delete(downloadKey);
+        logger.warn({ err: err?.message, registryId: task.registryId }, 'dropped a download that cannot resume');
+        try {
+          await deleteFileRecord(this.db, task.registryId);
+        } catch (e: any) {
+          logger.warn({ err: e?.message, registryId: task.registryId }, 'could not remove the dropped download');
+        }
+      }
     }
   }
 
