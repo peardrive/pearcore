@@ -1,5 +1,6 @@
 import type BetterSqlite3 from 'better-sqlite3';
 import type { Database } from '../types/database.js';
+import { INDEX_BLOCK_SIZE } from '../constants/global.constants.js';
 
 export interface AccountSession {
   username?: string;
@@ -44,15 +45,91 @@ export interface MessagingSession {
   [key: string]: unknown;
 }
 
+export interface FilesIndexingSession {
+  /** Number of worker threads used to hash files and build Merkle trees. */
+  workers: number;
+  /** Maximum number of queued indexing tasks before enqueue applies backpressure. */
+  maxPending: number;
+  /** Files handed to a worker per message. Amortises thread round-trips. */
+  batchSize: number;
+  /** Rows written per INSERT statement when persisting a Merkle tree. */
+  dbBatchSize: number;
+  /** Emit an indexing progress update every N leaves. */
+  progressEveryLeaves: number;
+  /**
+   * Target read block size in bytes. Rounded down to a whole number of leaves
+   * and clamped to the file size. Peak memory is roughly `workers * blockSize`.
+   */
+  blockSize: number;
+  /** Re-check file metadata after every block. */
+  verifyBlocks: boolean;
+  /** Leaves hashed between cancellation checks. */
+  abortCheckEveryLeaves: number;
+  /** When true, `init()` resolves only after the startup indexing pass finishes. */
+  waitForInit: boolean;
+}
+
 export interface FilesSession {
   localChangeBackoff: {
     baseDelay: number;
     maxDelay: number;
     backoffIncrement: number;
+    /** Quiet time after which the delay decays back to `baseDelay`. */
+    resetAfterMs: number;
+    /** Retry/cancel attempts before deferring to the next watcher event. */
+    maxAttempts: number;
+    /** How long an idle cooldown entry is kept before it is pruned. */
+    idleTtlMs: number;
   };
   broadcastThrottleTime: number;
+  indexing: FilesIndexingSession;
   [key: string]: unknown;
 }
+
+/** Defaults for `files.localChangeBackoff`. */
+export const DEFAULT_FILES_LOCAL_CHANGE_BACKOFF: FilesSession['localChangeBackoff'] =
+  {
+    // minimum delay before hashing a changed file; escalation starts here and
+    // returns to it after resetAfterMs.
+    baseDelay: 500, // 500ms
+    // maximum backoff cap. No matter how frantic the writes, we wait at most this long.
+    maxDelay: 30000, // 30 seconds
+    // added to baseDelay per rapid change (500ms -> 2.5s -> 4.5s ... up to maxDelay).
+    backoffIncrement: 2000, // 2 seconds
+    // a file quiet for this long starts again at baseDelay instead of the
+    // escalated delay; keeps the cooldown for frequent changes only.
+    resetAfterMs: 60000, // 60 seconds
+    // retry/cancel attempts before the file defers to the next watcher
+    // event, so a file rewritten faster than it can be read cannot spin.
+    maxAttempts: 5,
+    // idle cooldown entries are pruned after this long.
+    idleTtlMs: 600000, // 10 minutes
+  };
+
+/** Defaults for `files.indexing`, also used when a session omits the section. */
+export const DEFAULT_FILES_INDEXING: FilesIndexingSession = {
+  // indexing is CPU + I/O bound per file; two workers keep the main thread free
+  // while avoiding read amplification on small files.
+  workers: 2,
+  // bounded queue so a large startup cannot grow the heap without limit.
+  maxPending: 20000,
+  // eight small files per thread message: one round-trip instead of eight.
+  batchSize: 8,
+  // one transaction per registry group, batched INSERTs inside it.
+  dbBatchSize: 100,
+  // one progress event per leaf keeps existing progress semantics; large
+  // files can raise this through `files.indexing.progressEveryLeaves`.
+  progressEveryLeaves: 1,
+  // one block read per 32MB, rounded down to whole leaves and clamped to the
+  // file size. Bounds peak memory to ~workers * 32MB.
+  blockSize: INDEX_BLOCK_SIZE,
+  // one fstat per block catches changes the OS watcher coalesced or dropped.
+  verifyBlocks: true,
+  // yield every leaf so a queued cancel message is delivered promptly.
+  abortCheckEveryLeaves: 1,
+  // startup indexing runs in the background; hosts can await `whenIndexed()`.
+  waitForInit: false,
+};
 
 export interface DownloadSession {
   heatbeatInterval: number;
@@ -166,15 +243,9 @@ export class SessionManager {
       },
 
       files: {
-        localChangeBackoff: {
-          // minimum wait time before hashing a changed file. Resets on each new change.
-          baseDelay: 500, //500ms
-          // maximum backoff cap. No matter how frantic the writes, we wait at most this long.
-          maxDelay: 30000, // 30 seconds
-          // additional delay added per rapid change (e.g., 2s => 4s => 6s ... up to maxDelayMs).
-          backoffIncrement: 2000, // 2 seconds
-        },
+        localChangeBackoff: { ...DEFAULT_FILES_LOCAL_CHANGE_BACKOFF },
         broadcastThrottleTime: 1000, // 1-second,
+        indexing: { ...DEFAULT_FILES_INDEXING },
       },
 
       download: {
