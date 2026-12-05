@@ -7,6 +7,7 @@ import {
   generateFileTreeRecord,
   queryFileRegistryRecords,
   createDownloadRecord,
+  listDownloadRecords,
   getTemporarySourcePathForSpaceFile,
   getFileRegistryRecord,
 } from '../../../../../src/utils/files/index.js';
@@ -19,6 +20,7 @@ import { generateMerkleTree } from '../../../../../src/utils/merkletree.utils.js
 import { FileEventBroadcaster } from '../../../../../src/managers/files/components/events.js';
 import { LocalFileRegistry } from '../../../../../src/managers/files/components/registry.js';
 import { FilePipelineManager } from '../../../../../src/managers/files/components/pipelines.js';
+import { SpaceDownloadTask } from '../../../../../src/managers/files/components/download.js';
 import { LocalFileWatcher } from '../../../../../src/managers/files/components/watcher.js';
 
 describe('LocalFileRegistry', () => {
@@ -116,6 +118,60 @@ describe('LocalFileRegistry', () => {
 
       const list = await queryFileRegistryRecords(db, {});
       expect(list.length).toBe(0);
+    });
+
+    // A download cut off by an app reinstall left a record whose half-written file was gone. Resuming it threw
+    // inside SpaceFileManager.init, and opening the account failed at every start.
+    it('should drop a download whose temporary file is gone and keep opening', async () => {
+      const tempFilePath = path.join(temporaryDirectory, 'gone', 'icon.png');
+      const { registryId } = await createDownloadRecord(db, {
+        tempFilePath,
+        finalDestination: path.join(temporaryDirectory, 'final.icon.png'),
+        spaceId: 1,
+        spacePath: '/',
+        spaceFilename: 'icon.png',
+        rootHash: 'c'.repeat(64),
+        leafCount: 1,
+        height: 0,
+      });
+      await deleteFile(tempFilePath);
+
+      await expect(core.managers.spaceFiles.init()).resolves.toBeUndefined();
+
+      expect(await listDownloadRecords(db)).toEqual([]);
+      expect(await getFileRegistryRecord(db, registryId)).toBeFalsy();
+    });
+
+    // Whatever makes one resume fail, it is that download that is dropped: the others resume, and the account opens.
+    it('should drop only the download that fails to resume and resume the others', async () => {
+      const make = (name: string) =>
+        createDownloadRecord(db, {
+          tempFilePath: path.join(temporaryDirectory, 'partial', name),
+          finalDestination: path.join(temporaryDirectory, `final.${name}`),
+          spaceId: 1,
+          spacePath: '/',
+          spaceFilename: name,
+          rootHash: name[0].repeat(64),
+          leafCount: 1,
+          height: 0,
+        });
+      const broken = await make('a.md');
+      const fine = await make('b.md');
+      const setRecord = vi
+        .spyOn(SpaceDownloadTask.prototype, 'setRecord')
+        .mockImplementationOnce(async () => {
+          throw new Error('cannot resume');
+        });
+      const start = vi.spyOn(SpaceDownloadTask.prototype, 'start').mockResolvedValue(undefined as any);
+
+      await expect(core.managers.spaceFiles.init()).resolves.toBeUndefined();
+
+      expect(setRecord).toHaveBeenCalledTimes(2);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect((await listDownloadRecords(db)).map((r: any) => r.registryId)).toEqual([fine.registryId]);
+      expect(await getFileRegistryRecord(db, broken.registryId)).toBeFalsy();
+      setRecord.mockRestore();
+      start.mockRestore();
     });
 
     it('should skip registry if download record exists', async () => {
