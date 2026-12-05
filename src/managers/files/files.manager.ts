@@ -1,5 +1,5 @@
 import { createChild } from '../../logger.js';
-import { listDownloadRecords, deleteFileRecord } from '../../utils/files.utils.js';
+import { listDownloadRecords, deleteFileRecord } from '../../utils/files/index.js';
 import { parseFilePath } from '../../utils/parsers.utils.js';
 import { hex, randomNonce } from '../../utils/crypto.utils.js';
 import { FileEventBroadcaster } from './components/events.js';
