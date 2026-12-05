@@ -1,5 +1,5 @@
 import { isNumber } from '../../../utils/general.utils.js';
-import { updateDownloadRecord } from '../../../utils/files.utils.js';
+import { updateDownloadRecord } from '../../../utils/files/index.js';
 
 export class SequentialWriter {
   private db: any;
@@ -51,8 +51,9 @@ export class SequentialWriter {
 
   /**
    * Inserts the buffer into the Writer's queue
-   * @param leafIndex
-   * @param chunk
+   * @param leafIndex - Index of the leaf within the file.
+   * @param chunk - Raw chunk bytes for the leaf.
+   * @returns `true` when the chunk was staged, `false` when it was rejected.
    */
   stage(leafIndex: number, chunk: Buffer) {
     if (!this.isReady()) return false;
@@ -68,6 +69,9 @@ export class SequentialWriter {
 
   /**
    * Write out any contiguous run starting at nextExpectedLeaf.
+   *
+   * @returns `complete` when the last leaf was written, `progress` when leaves
+   * were written, or `idle` when nothing was ready.
    */
   async flush() {
     let wrote = false;

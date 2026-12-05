@@ -26,7 +26,7 @@ import {
   isObject,
 } from './general.utils.js';
 import type { Binary } from './general.utils.js';
-import { deleteFileRecord } from './files.utils.js';
+import { deleteFileRecord } from './files/index.js';
 import { flushMessageRecords } from './message.utils.js';
 import type { Database } from '../types/database.js';
 
@@ -125,7 +125,9 @@ export function generateSpaceTopic(
 }
 
 /**
- * generate 64 character random hex key as secret
+ * Generates a 64 character random hex key to use as a space secret.
+ *
+ * @returns The generated secret as a hex string.
  */
 export function generateSpaceSecret(): string {
   const result = generateRandomSecretKey(32);
@@ -135,8 +137,8 @@ export function generateSpaceSecret(): string {
 /**
  * Generate the topic hash for a given space.
  *
- * @param space
- * @returns Hex-encoded topic hash
+ * @param space - Space fields used to derive the topic.
+ * @returns Hex-encoded topic hash.
  */
 export function getSpaceTopicHash(
   space: Pick<SpacePayload, 'spaceName' | 'publicKey' | 'nonce'>,
@@ -161,11 +163,11 @@ function convertPermission(permission: unknown): Binary {
 }
 
 /**
- * Resolve the secret associated with a space based on its read permission.
+ * Checks whether read access is restricted, which means a secret is required.
  *
- * Rules enforced:
- * 1. If permissionRead is true, the space must not have a secret => return null.
- * 2. If permissionRead is false and a secret is provided => use it.
+ * @param input - Permission fields to inspect.
+ * @param input.permissionRead - Read permission value of the space.
+ * @returns `true` when read access is restricted.
  */
 function secretIsRequired(input: { permissionRead?: unknown }): boolean {
   return convertPermission(input.permissionRead) ? false : true;
@@ -366,15 +368,16 @@ export async function verifySpaceSignature(space: VerifiableSpace): Promise<bool
 }
 
 /**
- * Create a new space and associated whitelist entries
- * @param input
- * @param input.spaceName
- * @param input.publicKey
- * @param input.permissionBroadcast
- * @param input.broadcastWhitelist
- * @param input.permissionRead
- * @param input.readWhitelist
- * @param input.signature
+ * Create a new space and associated whitelist entries.
+ *
+ * @param input - Signed space input.
+ * @param input.spaceName - Name of the space.
+ * @param input.publicKey - Owner's Ed25519 public key.
+ * @param input.permissionBroadcast - Whether broadcasting is open to everyone.
+ * @param input.broadcastWhitelist - Public keys allowed to broadcast.
+ * @param input.permissionRead - Whether reading is open to everyone.
+ * @param input.readWhitelist - Public keys allowed to read.
+ * @param input.signature - Owner's Ed25519 signature over the space payload.
  */
 export async function createSpace(
   db: Database,
@@ -422,14 +425,14 @@ export async function createSpace(
  *
  * @param db - Drizzle database instance.
  * @param spaceId - ID of the space to update.
- * @param input
- * @param input.spaceName
- * @param input.publicKey
- * @param input.permissionBroadcast
- * @param input.broadcastWhitelist
- * @param input.permissionRead
- * @param input.readWhitelist
- * @param input.signature
+ * @param input - Partial space data to apply.
+ * @param input.spaceName - New name of the space.
+ * @param input.publicKey - New owner public key.
+ * @param input.permissionBroadcast - New broadcast permission.
+ * @param input.broadcastWhitelist - New broadcast whitelist.
+ * @param input.permissionRead - New read permission.
+ * @param input.readWhitelist - New read whitelist.
+ * @param input.signature - New signature over the updated payload.
  */
 export async function updateSpace(
   db: Database,
@@ -483,14 +486,14 @@ export async function updateSpace(
  * Signs the full input payload using the Ed25519 secret key.
  *
  * @param db - Drizzle DB instance.
- * @param input
- * @param input.spaceName
- * @param input.publicKey
- * @param input.permissionBroadcast
- * @param input.broadcastWhitelist
- * @param input.permissionRead
- * @param input.readWhitelist
- * @param secretKey - Ed25519 secret key.
+ * @param input - Space input to sign and create.
+ * @param input.spaceName - Name of the space.
+ * @param input.publicKey - Owner's Ed25519 public key.
+ * @param input.permissionBroadcast - Whether broadcasting is open to everyone.
+ * @param input.broadcastWhitelist - Public keys allowed to broadcast.
+ * @param input.permissionRead - Whether reading is open to everyone.
+ * @param input.readWhitelist - Public keys allowed to read.
+ * @param secretKey - Ed25519 secret key used to sign the payload.
  */
 export async function createSpaceForPublicKey(
   db: Database,
@@ -513,15 +516,14 @@ export async function createSpaceForPublicKey(
 }
 
 /**
- * Updates a space row by recreating the payload from existing space data,
- * merging with input changes (excluding publicKey and nonce), updating timestamp,
- * and calculating a new signature using the keypair credentials.
+ * Updates a space row by recreating its payload from the existing row, merging
+ * the input changes, updating the timestamp, and signing the result.
  *
  * @param db - Drizzle DB instance
- * @param space - Existing space row from database
- * @param input - Partial space data to update (excluding publicKey and nonce)
+ * @param spaceId - ID of the space to update
+ * @param input - Partial space data to update
  * @param secretKey - Secret key to sign the updated payload
- * @returns Updated space row
+ * @returns The updated space ID
  */
 export async function updateSpaceForPublicKey(
   db: Database,
@@ -599,7 +601,7 @@ export async function getSpace(
  * If it exists, replace it entirely (including whitelists).
  *
  * @param db - Drizzle instance.
- * @param input
+ * @param input - Space input to create or replace.
  */
 export async function upsertSpace(
   db: Database,
@@ -640,7 +642,12 @@ export async function upsertSpace(
   return { spaceId };
 }
 
-/** Create SQL conditions for the supported space query filters. */
+/**
+ * Creates SQL conditions for the supported space query filters.
+ *
+ * @param filters - Space query filters.
+ * @returns Equality conditions for every filter that was provided.
+ */
 export function createSpaceFilter(filters: SpaceFilters = {}): SQL[] {
   const conditions: SQL[] = [];
 
@@ -717,8 +724,8 @@ function getSpaceOrderExpression(
  * @param filters.publicKey - Filter by writer/broadcaster.
  * @param filters.timestampFrom - Minimum timestamp.
  * @param filters.timestampTo - Maximum timestamp.
- * @param filters.permissionBroadcast
- * @param filters.permissionRead
+ * @param filters.permissionBroadcast - Filter by broadcast permission.
+ * @param filters.permissionRead - Filter by read permission.
  * @param filters.orderBy - Field to order by. Defaults to `timestamp`.
  * @param filters.orderDirection - Sort direction. Defaults to `asc`.
  * @param filters.limit - Optional query limit.
@@ -767,7 +774,9 @@ export async function listSpaces(
 
 /**
  * Returns space topic hashes as an array.
- * @param db
+ *
+ * @param db - Drizzle database instance.
+ * @returns Hex-encoded topic hashes of every space.
  */
 export async function getTopicList(db: Database): Promise<string[]> {
   const spaces = await listSpaces(db);

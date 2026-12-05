@@ -7,7 +7,7 @@ import {
   getDownloadRecord,
   getFileTreeRecord,
   queryFileRegistryRecords,
-} from '../../utils/files.utils.js';
+} from '../../utils/files/index.js';
 import {
   createSpaceFileTreeResponseMessage,
   validateSpaceFileTreeRequestPayload,

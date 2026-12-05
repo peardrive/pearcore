@@ -1,5 +1,5 @@
 import type { SpaceInstance } from '../../space.service.js';
-import { queryFileRegistryRecords } from '../../../utils/files.utils.js';
+import { queryFileRegistryRecords } from '../../../utils/files/index.js';
 import { parseFilePath } from '../../../utils/parsers.utils.js';
 import { posixPathJoin } from '../../../utils/system.utils.js';
 import { SpaceFileEntry, LocalFileEntry } from './entries.js';
@@ -14,12 +14,12 @@ export class GenericDriveBrowser {
   _filter: ((record: any) => boolean) | null = null;
 
   /**
-   * @param params
+   * @param params - Browser options.
    * @param params.path - virtual space file path
    * @param params.spaceInstance - Associated space for the file hierarchy
    * @param params.spaceFileListManager - the file-list manager instance
    * @param params.spaceFileManager - the file manager instance.
-   * @param params.sessionManager
+   * @param params.sessionManager - Session manager used for credentials and database access.
    */
   constructor(params: any) {
     this._path = this.normalize(params.path);
@@ -40,6 +40,9 @@ export class GenericDriveBrowser {
 
   /**
    * Standardize path across casual edge-cases.
+   *
+   * @param path - Path to normalize.
+   * @returns Normalized path ending with a single slash.
    */
   normalize(path: string) {
     const base = path === '/' ? '/' : path + '/';
@@ -53,7 +56,8 @@ export class GenericDriveBrowser {
 
   /**
    * Returns list of all space file paths (with optional filter using `setQueryFilter(function)`).
-   * @returns */
+   * @returns The space file list, optionally filtered.
+   */
   get _spaceFiles() {
     const topic = this._spaceInstance.topicHash;
 
@@ -66,9 +70,10 @@ export class GenericDriveBrowser {
 
   /**
    * Get list of available space files under the current directory.
-   * @param [params]
+   * @param [params] - Listing options.
    * @param [params.recursive=false] - list all files recusively (include every child sub-directory)
-   * @returns */
+   * @returns File paths under the current directory.
+   */
   files({ recursive = false }: { recursive?: boolean } = {}) {
     const base = this.normalize(this._path);
     const current = Object.keys(this._spaceFiles).filter(
@@ -82,6 +87,9 @@ export class GenericDriveBrowser {
 
   /**
    * Create file-entry for space file path.
+   *
+   * @param spaceFilePath - Space file path to resolve.
+   * @returns The file entry for the path.
    */
   getFile(spaceFilePath: string): any {
     throw new Error('Method not implemented');
@@ -160,7 +168,8 @@ export class GenericDriveBrowser {
 
   /**
    * Change directory
-   * @param subpath
+   *
+   * @param subpath - Sub-directory to enter.
    */
   cd(subpath: string): any {
     throw new Error('Method not implemented');
@@ -172,12 +181,12 @@ export class GenericDriveBrowser {
  */
 export class LocalDriveBrowser extends GenericDriveBrowser {
   /**
-   * @param params
+   * @param params - Browser options.
    * @param params.path - virtual space file path
    * @param params.spaceInstance - Associated space for the file hierarchy
    * @param params.spaceFileListManager - the file-list manager instance
    * @param params.spaceFileManager - the file manager instance.
-   * @param params.sessionManager
+   * @param params.sessionManager - Session manager used for credentials and database access.
    */
   constructor(params: any) {
     super(params);
@@ -189,7 +198,7 @@ export class LocalDriveBrowser extends GenericDriveBrowser {
 
   /**
    * Get local file entry for space file path
-   * @param localFilePath
+   * @param spaceFilePath - Space file path to resolve.
    */
   override async getFile(spaceFilePath: string) {
     const { publicKey } = this._sessionManager.getCredentials();
@@ -234,8 +243,10 @@ export class LocalDriveBrowser extends GenericDriveBrowser {
 
   /**
    * Change directory to new sub-directory.
-   * @param subpath
-   * @returns */
+   *
+   * @param subpath - Sub-directory to enter.
+   * @returns A browser scoped to the new directory.
+   */
   override cd(subpath: string) {
     const base = this.normalize(this._path);
     const joined = posixPathJoin('/', base, subpath ?? '/');
@@ -255,12 +266,12 @@ export class LocalDriveBrowser extends GenericDriveBrowser {
  */
 export class SpaceDriveBrowser extends GenericDriveBrowser {
   /**
-   * @param params
+   * @param params - Browser options.
    * @param params.path - virtual space file path
    * @param params.spaceInstance - Associated space for the file hierarchy
    * @param params.spaceFileListManager - the file-list manager instance
    * @param params.spaceFileManager - the file manager instance.
-   * @param params.sessionManager
+   * @param params.sessionManager - Session manager used for credentials and database access.
    */
   constructor(params: any) {
     super(params);
@@ -292,8 +303,10 @@ export class SpaceDriveBrowser extends GenericDriveBrowser {
 
   /**
    * Change directory to new sub-directory.
-   * @param subpath
-   * @returns */
+   *
+   * @param subpath - Sub-directory to enter.
+   * @returns A browser scoped to the new directory.
+   */
   override cd(subpath: string) {
     const base = this.normalize(this._path);
     const joined = posixPathJoin('/', base, subpath ?? '/');

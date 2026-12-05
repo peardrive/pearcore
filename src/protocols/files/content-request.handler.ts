@@ -6,7 +6,7 @@ import { parseFilePath } from '../../utils/parsers.utils.js';
 import {
   getDownloadRecord,
   queryFileRegistryRecords,
-} from '../../utils/files.utils.js';
+} from '../../utils/files/index.js';
 import { validateSpaceFileContentRequestPayload } from '../../utils/protocol.utils.js';
 import { getSpaceByTopicHash } from '../../utils/space.utils.js';
 import {

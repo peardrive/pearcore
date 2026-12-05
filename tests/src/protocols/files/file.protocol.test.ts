@@ -36,7 +36,7 @@ import {
   getFileChunk,
   getFileTreeRecord,
   updateDownloadRecord,
-} from '../../../../src/utils/files.utils.js';
+} from '../../../../src/utils/files/index.js';
 import { generateMerkleTree } from '../../../../src/utils/merkletree.utils.js';
 import {
   closeFile,

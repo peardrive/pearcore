@@ -41,9 +41,9 @@ import {
   setDownloadAsComplete,
   getFileMetaHashFromSource,
   updateFileTreeRecord,
-} from '../../../src/utils/files.utils.js';
+} from '../../../src/utils/files/index.js';
 import type { Database } from '../../../src/types/database.js';
-import type { FileTreeRecord } from '../../../src/utils/files.utils.js';
+import type { FileTreeRecord } from '../../../src/utils/files/index.js';
 import type { MerkleTree } from '../../../src/utils/merkletree.utils.js';
 
 describe('File Utils', () => {

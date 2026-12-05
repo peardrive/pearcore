@@ -7,7 +7,7 @@ import { waitForEvent } from '../../../../helpers/file.test.utils.js';
 import {
   generateFileTreeRecord,
   getFileRegistryRecord,
-} from '../../../../../src/utils/files.utils.js';
+} from '../../../../../src/utils/files/index.js';
 import { SpaceTreePuller } from '../../../../../src/managers/files/components/trees.js';
 
 describe('SpaceTreePuller', () => {
