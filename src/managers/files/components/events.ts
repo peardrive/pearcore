@@ -2,6 +2,7 @@ import * as EVENTS from '../../../constants/events.constants.js';
 import { getSpace, getSpaceToTopicMap } from '../../../utils/space.utils.js';
 import { createSpaceFileEventMessage } from '../../../utils/protocol.utils.js';
 import { publicKeyIsAllowedToRead } from '../../../utils/policy.utils.js';
+import type { SignedSpaceFileRecord } from '../../../utils/protocol.utils.js';
 
 export class FileEventBroadcaster {
   private sessionManager: any;
@@ -43,7 +44,7 @@ export class FileEventBroadcaster {
 
   /**
    * Fills internal stack if no record already exists.
-   * @param topic
+   * @param topic - Space topic hash.
    */
   ensureTopicStack(topic: string) {
     if (!this.stack.has(topic)) {
@@ -57,25 +58,10 @@ export class FileEventBroadcaster {
   /**
    * Add a file event to the pending stack and (re)start the throttle timer.
    *
-   * @param mode – exactly one of EVENTS.SpaceFileEventOptions values
-   * @param params
-   * @param params.topic       – space topic hash
-   * @param params.path        – space file path
-   * @param params.publicKey   – provider publicKey (the local node)
-   * @param params.timestamp   – event timestamp
-   * @param params.rootHash    – file root hash
+   * @param mode - Exactly one of EVENTS.SpaceFileEventOptions values.
+   * @param params - The signed record; only its fields are broadcast.
    */
-  add(
-    mode: 'add' | 'remove',
-    params: {
-      topic: string;
-      path: string;
-      publicKey: string;
-      timestamp: number;
-      rootHash: string;
-      signature: string;
-    },
-  ) {
+  add(mode: 'add' | 'remove', params: SignedSpaceFileRecord) {
     const { topic, path, publicKey, timestamp, rootHash, signature } = params;
 
     if (!Object.values(EVENTS.SpaceFileEventOptions).includes(mode)) {

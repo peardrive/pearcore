@@ -1,7 +1,7 @@
 import * as EVENTS from '../constants/events.constants.js';
 import { validateSpaceContext } from './space.utils.js';
 import { validateProfileContext } from './profile.utils.js';
-import { validateSpaceFilePath } from './files.utils.js';
+import { validateSpaceFilePath } from './files/index.js';
 import { validateMerkleTree } from './merkletree.utils.js';
 import { compareMessageBounds, computeMessageId } from './message.utils.js';
 import type { MessageBound } from './message.utils.js';
@@ -109,12 +109,36 @@ export interface SpaceFileEventMessageInput extends MessageSigningFields {
   events: unknown;
 }
 
-export interface SpaceFileRecordInput {
+/** The space-file record fields that get signed and broadcast to the network. */
+export interface SpaceFileRecordBody {
+  /** Space topic hash the record belongs to. */
   topic: string;
+  /** File path within the space. */
   path: string;
-  publicKey: string | Uint8Array;
+  /** Public key of the record author. */
+  publicKey: string;
+  /** Record timestamp. */
   timestamp: number;
+  /** Root hash of the file's Merkle tree. */
   rootHash: string;
+}
+
+/** A space-file record before its signature is attached. */
+export interface SpaceFileRecordPayload extends SpaceFileRecordBody {
+  /** Author secret key used to produce the signature; never broadcast. */
+  secretKey: string;
+}
+
+/** A space-file record with its signature attached, as broadcast in file events. */
+export interface SignedSpaceFileRecord extends SpaceFileRecordBody {
+  /** Hex-encoded Ed25519 signature over the record body. */
+  signature: string;
+}
+
+/** A space-file record with optional signing material, as the signature helpers accept it. */
+export interface SpaceFileRecordInput
+  extends Omit<SpaceFileRecordBody, 'publicKey'> {
+  publicKey: string | Uint8Array;
   secretKey?: string | Uint8Array;
   signature?: string;
 }
@@ -236,11 +260,12 @@ export async function verifyMessageSignature(
 /**
  * Encrypt a message payload using the space secret.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.payload - Plain JSON payload
  * @param params.spaceSecret - 32-byte hex symmetric key
  * @param params.nonce - 24 character hex string as cipher nonce.
  *
+ * @returns Encrypted payload, or `null` when encryption fails.
  */
 export async function encryptPayload({
   payload,
@@ -267,7 +292,7 @@ export async function encryptPayload({
 /**
  * Decrypt a message payload using the space secret.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.payload - Encrypted payload (hex/base64 depending on your encryptJSON output)
  * @param params.spaceSecret - 32-byte hex symmetric key
  * @param params.nonce - 12-byte hex nonce used during encryption
@@ -300,7 +325,7 @@ export async function decryptPayload({
  * Create a signed base message.
  * If nonce or timestamp are not provided, they are generated.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.type - Message type
  * @param params.topic - Topic name
  * @param params.publicKey - Ed25519 public key
@@ -355,6 +380,7 @@ export async function createBaseMessage<Payload = unknown>({
 /**
  * Validates a base message object against all required fields and constraints
  * @param message - the message object to validate
+ * @returns Validation result with `isValid` and a failure `reason` when invalid.
  */
 export function validateBaseMessage(
   message: ProtocolMessageLike,
@@ -436,7 +462,7 @@ export function validateBaseMessage(
 /**
  * Create a signed rejection message.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Topic the rejection belongs to
  * @param params.linkedMessageNonce - Nonce of the message being rejected
  * @param params.reason - Reason for rejection
@@ -481,8 +507,10 @@ export async function createRejectionMessage({
 /**
  * Creates a signed rejection response in reply to a protocol message.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.message - Message to reject (must contain topic and nonce)
+ * @param params.publicKey - Sender's Ed25519 public key
+ * @param params.secretKey - Sender's Ed25519 secret key
  * @param [params.reason] - Optional rejection reason
  *
  * @returns Signed rejection message
@@ -518,11 +546,11 @@ export async function createRejectionForMessage({
  * to lower the duplicated message rate in the network. optionally pass params.nonce value to
  * avoid this behaviour.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.profile - User profile metadata object
  * @param params.secretKey - Sender's Ed25519 secret key
  * @param params.publicKey - Sender's Ed25519 public key
- * @param [params.topics] - Optional topic override (defaults to EVENTS.ProfileUpdate)
+ * @param params.topics - Topic hashes included in the profile payload
  * @param [params.nonce] - Optional pre-generated nonce (hex)
  * @param [params.timestamp] - Optional timestamp override
  *
@@ -560,7 +588,7 @@ export async function createProfileUpdateMessage({
 /**
  * Validates a profileUpdate payload.
  * @param message - The profileUpdate message
- * @returns - If the profile payload is valid, then isValid would be true.
+ * @returns Validation result; `isValid` is true when the profile payload is valid.
  */
 export function validateProfileUpdateMessagePayload(
   message: ProtocolMessageLike,
@@ -604,7 +632,7 @@ export function validateProfileUpdateMessagePayload(
  * to lower the duplicated message rate in the network. optionally pass params.nonce value to
  * avoid this behaviour.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Topic the space sync message belongs to
  * @param params.space - Space object
  * @param params.secretKey - Sender's Ed25519 secret key
@@ -643,9 +671,7 @@ export async function createSpaceSyncMessage({
 /**
  * Validates a spaceSync payload.
  * @param message - The message object containing the payload to validate
- * @returns Validation result
- * @returns isValid - Whether the payload is valid
- * @returns reason - Reason for validation failure or success
+ * @returns Validation result with `isValid` and a human-readable `reason`.
  */
 export function validateSpaceSyncMessagePayload(
   message: ProtocolMessageLike,
@@ -677,10 +703,10 @@ export function validateSpaceSyncMessagePayload(
  * they have in common and therefore which topics they are permitted to
  * broadcast messages to each other on.
  *
- * The event name is intentionally reused as the message topic, as this
- * message is protocol-scoped rather than space-scoped.
+ * This message is sent with `EVENTS.noTopic`: it is protocol-scoped rather
+ * than space-scoped.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.hashList - List of hashed space topic identifiers
  * @param params.secretKey - Sender's Ed25519 secret key
  * @param params.publicKey - Sender's Ed25519 public key
@@ -714,9 +740,7 @@ export async function createSpaceHashListMessage({
 /**
  * Validates a space hash list payload.
  * @param message - The message object containing the payload to validate
- * @returns Validation result
- * @returns isValid - Whether the payload is valid
- * @returns reason - Reason for validation failure or success
+ * @returns Validation result with `isValid` and a human-readable `reason`.
  */
 export function validateSpaceHashListPayload(
   message: ProtocolMessageLike,
@@ -769,7 +793,7 @@ export function validateSpaceHashListPayload(
  * a properly formatted message and signs it using the sender's Ed25519 keys.
  * The resulting message can then be sent to peers or broadcast to a topic.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Topic the message belongs to
  * @param params.messagePayload - Payload for the message (must be JSON-serializable)
  * @param params.secretKey - Sender's Ed25519 secret key
@@ -805,12 +829,14 @@ export async function createSpaceMessage({
 
 /**
  * Creates a signed space file event list.
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Topic the message belongs
+ * @param params.events - File event list payload.
  * @param params.secretKey - Sender's Ed25519 secret key
  * @param params.publicKey - Sender's Ed25519 public key
  * @param params.nonce - Optional pre-generated nonce (hex)
  * @param params.timestamp - Optional timestamp override
+ * @returns Signed space file event message.
  */
 export async function createSpaceFileEventMessage({
   topic,
@@ -866,6 +892,7 @@ const validateEvent = (event: ProtocolRecord): boolean => {
 /**
  * Validates SpaceFileEvent payload.
  * @param message - The SpaceFileEvent message
+ * @returns Validation result with `isValid` and a failure `reason` when invalid.
  */
 export function validateSpaceFileEventPayload(
   message: ProtocolMessageLike,
@@ -896,13 +923,14 @@ export function validateSpaceFileEventPayload(
 
 /**
  * Create space file event signature.
- * @param record
+ * @param record - Space file record fields.
  * @param record.topic - Space topic hash.
  * @param record.path - Space file path.
  * @param record.publicKey - 64-character hex string publickey.
  * @param record.timestamp - File record timestamp.
  * @param record.rootHash - File Merkle-tree root hash.
  * @param record.signature - File record signature.
+ * @returns Hex-encoded Ed25519 signature over the record body.
  */
 export async function createSpaceFileRecordSignature(
   record: SpaceFileRecordInput & { secretKey: string | Uint8Array },
@@ -914,13 +942,14 @@ export async function createSpaceFileRecordSignature(
 
 /**
  * Verify space file event signature.
- * @param record
+ * @param record - Space file record fields.
  * @param record.topic - Space topic hash.
  * @param record.path - Space file path.
  * @param record.publicKey - 64-character hex string publickey.
  * @param record.timestamp - File record timestamp.
  * @param record.rootHash - File Merkle-tree root hash.
  * @param record.signature - File record signature.
+ * @returns True when the record signature is valid.
  */
 export async function verifySpaceFileRecordSignature(
   record: SpaceFileRecordInput & { signature: string },
@@ -932,7 +961,7 @@ export async function verifySpaceFileRecordSignature(
 
 /**
  * Creates request message for file Merkle Tree.
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Topic the message belongs
  * @param params.spaceFilePath - The file path within the space.
  * @param params.rootHash - The specific root hash of the requested space file.
@@ -940,6 +969,7 @@ export async function verifySpaceFileRecordSignature(
  * @param params.publicKey - Sender's Ed25519 public key
  * @param params.nonce - Optional pre-generated nonce (hex)
  * @param params.timestamp - Optional timestamp override
+ * @returns Signed space file tree request message.
  */
 export async function createSpaceFileTreeRequestMessage({
   topic,
@@ -972,6 +1002,7 @@ export async function createSpaceFileTreeRequestMessage({
 /**
  * Validates SpaceFileTreeRequest payload.
  * @param message - The SpaceFileTreeRequest message
+ * @returns Validation result with `isValid` and a failure `reason` when invalid.
  */
 export function validateSpaceFileTreeRequestPayload(
   message: ProtocolMessageLike,
@@ -1001,16 +1032,17 @@ export function validateSpaceFileTreeRequestPayload(
 }
 
 /**
- * Creates request message for file Merkle Tree.
- * @param params
+ * Creates a response message carrying a file Merkle tree.
+ * @param params - Input parameters.
  * @param params.topic - Topic the message belongs
- * @param params.tree - The file path within the space.
- * @param params.lastRequestableLeaf - The specific root hash of the requested space file.
- * @param params.replyNonce - The specific root hash of the requested space file.
+ * @param params.tree - The Merkle tree being returned.
+ * @param params.lastRequestableLeaf - Index of the last leaf peers may request.
+ * @param params.replyNonce - Nonce of the tree request being answered.
  * @param params.secretKey - Sender's Ed25519 secret key
  * @param params.publicKey - Sender's Ed25519 public key
  * @param params.nonce - Optional pre-generated nonce (hex)
  * @param params.timestamp - Optional timestamp override
+ * @returns Signed space file tree response message.
  */
 export async function createSpaceFileTreeResponseMessage({
   topic,
@@ -1046,6 +1078,7 @@ export async function createSpaceFileTreeResponseMessage({
 /**
  * Validates createSpaceFileTreeResponseMessage payload.
  * @param message - The SpaceFileTreeResponse message
+ * @returns Validation result with `isValid` and a failure `reason` when invalid.
  */
 export function validateSpaceFileTreeResponsePayload(
   message: ProtocolMessageLike,
@@ -1084,7 +1117,7 @@ export function validateSpaceFileTreeResponsePayload(
 
 /**
  * Creates signed space file content request.
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Topic the message belongs
  * @param params.spaceFilePath - Virtual file path in the space.
  * @param params.leafStart - First leaf of the Merkle tree in the sequence.
@@ -1094,6 +1127,7 @@ export function validateSpaceFileTreeResponsePayload(
  * @param params.publicKey - Sender's Ed25519 public key
  * @param params.nonce - Optional pre-generated nonce (hex)
  * @param params.timestamp - Optional timestamp override
+ * @returns Signed space file content request message.
  */
 export async function createSpaceFileContentRequestMessage({
   topic,
@@ -1135,7 +1169,8 @@ export async function createSpaceFileContentRequestMessage({
 
 /**
  * Validates createSpaceFileContentRequestMessage payload.
- * @param message - The SpaceFileEvent message
+ * @param message - The SpaceFileContentRequest message
+ * @returns Validation result with `isValid` and a failure `reason` when invalid.
  */
 export function validateSpaceFileContentRequestPayload(
   message: ProtocolMessageLike,
@@ -1161,13 +1196,14 @@ export function validateSpaceFileContentRequestPayload(
 
 /**
  * Creates signed space file content 'cancel' request.
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Topic the message belongs
  * @param params.downloadKey - Request download key for stream routing.
  * @param params.secretKey - Sender's Ed25519 secret key
  * @param params.publicKey - Sender's Ed25519 public key
  * @param params.nonce - Optional pre-generated nonce (hex)
  * @param params.timestamp - Optional timestamp override
+ * @returns Signed space file content cancel message.
  */
 export async function createSpaceFileContentCancelMessage(
   params: SpaceFileContentCancelInput,
@@ -1193,8 +1229,9 @@ export async function createSpaceFileContentCancelMessage(
 
 /**
  * Validates SpaceFileContentCancel request.
- * @param message
+ * @param message - The SpaceFileContentCancel message.
  * @param message.key - the generated download task key.
+ * @returns Validation result with `isValid` and a failure `reason` when invalid.
  */
 export function validateSpaceFileContentCancelPayload(
   message: ProtocolMessageLike,
@@ -1214,7 +1251,7 @@ const HEX_32_PATTERN = /^[0-9a-f]{32}$/;
 /**
  * Creates signed Negentropy reconciliation message for one session round.
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Space topic hash the reconciliation belongs to.
  * @param params.sessionId - 24-char hex session id, created by the initiator.
  * @param params.ranges - Ranges produced by `NegentropySync` (empty array ends the session).
@@ -1263,10 +1300,10 @@ function isValidRangeBound(bound: ProtocolRecord): boolean {
 
 /**
  * Validates a single Negentropy range.
- * @param range
+ * @param range - Range object to validate.
  * @param previousBound - Upper bound of the previous range.
  * @param isLast - True for the last range of the message.
- * @param maxIdListSize
+ * @param maxIdListSize - Maximum number of ids allowed in the range.
  * @returns The failure reason, or null if the range is valid.
  */
 function validateNegentropyRange(
@@ -1393,7 +1430,7 @@ const isPlainObject = (item: unknown): boolean =>
  * serializes primitives like `JSON.stringify`, so splicing the already canonical payload
  * gives byte-identical output without parsing or re-serializing the payload.
  *
- * @param header
+ * @param header - Unsigned message header fields.
  * @param canonicalPayload - Canonical JSON of the payload (as stored in the messages table).
  */
 export function buildCanonicalMessageString(
@@ -1433,8 +1470,9 @@ export function buildCanonicalMessageString(
  * Verifies a message signature from its header and canonical payload, without
  * materializing (or re-serializing) the payload object.
  * The header fields must be validated beforehand (hex keys, integer timestamp).
- * @param header
- * @param canonicalPayload
+ *
+ * @param header - Unsigned message header fields.
+ * @param canonicalPayload - Canonical JSON of the payload.
  * @param signature - 128-char hex signature.
  */
 export async function verifyCanonicalMessageSignature(
@@ -1480,7 +1518,8 @@ export function toDeliverableMessage(
 
 /**
  * Network-wide id of a delivered message (same derivation as stored records).
- * @param message
+ *
+ * @param message - Delivered message whose id is computed.
  */
 export function computeDeliveredMessageId(
   message: Pick<
@@ -1521,7 +1560,7 @@ export function verifyDeliveredMessage(
 
 /**
  * Creates a signed request for message contents (client -> provider).
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Space topic hash.
  * @param params.assignmentKey - 24-char hex key of the scheduler assignment.
  * @param params.messageIds - Requested message ids.
@@ -1560,8 +1599,9 @@ export async function createNegentropyContentRequestMessage({
 
 /**
  * Validates NegentropyContentRequest payload.
- * @param message
- * @param [limits]
+ *
+ * @param message - The NegentropyContentRequest message.
+ * @param [limits] - Optional validation limits.
  * @param [limits.maxIds=4096] - Maximum message ids per request.
  */
 export function validateNegentropyContentRequestPayload(
@@ -1603,7 +1643,7 @@ export function validateNegentropyContentRequestPayload(
  * - client -> provider: stop delivering (the assignment was reclaimed).
  * - provider -> client: these messages cannot be delivered (no longer available).
  *
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Space topic hash.
  * @param params.assignmentKey - Key of the cancelled assignment.
  * @param [params.messageIds] - Only cancel these ids; omitted cancels the whole assignment.
@@ -1651,8 +1691,9 @@ export async function createNegentropyContentCancelMessage({
 
 /**
  * Validates NegentropyContentCancel payload.
- * @param message
- * @param [limits]
+ *
+ * @param message - The NegentropyContentCancel message.
+ * @param [limits] - Optional validation limits.
  * @param [limits.maxIds=4096] - Maximum message ids per cancellation.
  */
 export function validateNegentropyContentCancelPayload(
@@ -1703,7 +1744,7 @@ export function validateNegentropyContentCancelPayload(
 /**
  * Creates a signed delivery of ONE stored message for an assignment (provider -> client).
  * Messages are delivered one per frame, so neither side holds more than one payload at a time.
- * @param params
+ * @param params - Input parameters.
  * @param params.topic - Space topic hash.
  * @param params.assignmentKey - Key of the assignment being served.
  * @param params.content - The delivered message, see `toDeliverableMessage`.
@@ -1744,7 +1785,8 @@ export async function createNegentropyContentDeliveryMessage({
 /**
  * Validates NegentropyContentDelivery payload (structure only, the author's signature
  * of the content is checked separately, see `verifyDeliveredMessage`).
- * @param message
+ *
+ * @param message - The NegentropyContentDelivery message.
  */
 export function validateNegentropyContentDeliveryPayload(
   message: ProtocolMessageLike,
