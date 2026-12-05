@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { createWatcher, WatchTypes } from '../../../utils/files.utils.js';
+import { createWatcher, WatchTypes } from '../../../utils/files/index.js';
 
 export type LocalFileEvent = 'change' | 'delete';
 
@@ -42,6 +42,7 @@ export class LocalFileWatcher extends EventEmitter {
   /**
    * Check whether a path is registered for watching.
    * @param filePath - absolute path of the file
+   * @returns `true` when the path is registered.
    */
   isWatching(filePath: string): boolean {
     return this.paths.has(filePath);
@@ -109,6 +110,8 @@ export class LocalFileWatcher extends EventEmitter {
   /**
    * Create the chokidar watcher on first use and forward its raw events as the
    * typed `change` / `delete` events of this bus.
+   *
+   * @returns The underlying watcher instance.
    */
   private setupWatcher(): ReturnType<typeof createWatcher> {
     if (this.watcher) return this.watcher;

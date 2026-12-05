@@ -36,6 +36,9 @@ export const SLICE_NOT_AVAILABLE_MESSAGE =
 
 export const FILE_NOT_ACCESSIBLE_MESSAGE =
   'the requested file is not accessible locally';
+
+export const FILE_INDEXING_IN_PROGRESS_MESSAGE =
+  'the requested file is being indexed locally';
   
 export const NEGENTROPY_SYNC_FAILED_MESSAGE = 'message reconciliation failed';
 export const NEGENTROPY_SESSION_CONFLICT_MESSAGE =

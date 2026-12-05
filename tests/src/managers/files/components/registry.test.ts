@@ -10,7 +10,7 @@ import {
   listDownloadRecords,
   getTemporarySourcePathForSpaceFile,
   getFileRegistryRecord,
-} from '../../../../../src/utils/files.utils.js';
+} from '../../../../../src/utils/files/index.js';
 import {
   deleteFile,
   getFileSize,
@@ -19,8 +19,8 @@ import {
 import { generateMerkleTree } from '../../../../../src/utils/merkletree.utils.js';
 import { FileEventBroadcaster } from '../../../../../src/managers/files/components/events.js';
 import { LocalFileRegistry } from '../../../../../src/managers/files/components/registry.js';
+import { FilePipelineManager } from '../../../../../src/managers/files/components/pipelines.js';
 import { SpaceDownloadTask } from '../../../../../src/managers/files/components/download.js';
-import { FileHandlerCache } from '../../../../../src/managers/files/components/cache.js';
 import { LocalFileWatcher } from '../../../../../src/managers/files/components/watcher.js';
 
 describe('LocalFileRegistry', () => {
@@ -59,7 +59,7 @@ describe('LocalFileRegistry', () => {
       sessionManager: core.managers.session,
       spaceFileListManager: core.managers.spaceFileList,
       fileEventBroadcaster: broadcaster,
-      fileCache: new FileHandlerCache(),
+      pipelines: new FilePipelineManager(),
       fileWatcher: fileWatcher,
     });
   });
@@ -67,7 +67,7 @@ describe('LocalFileRegistry', () => {
   afterEach(async () => {
     await localFileRegistry.stop();
     await fileWatcher.close();
-    await localFileRegistry.fileCache.stop();
+    await localFileRegistry.pipelines.stop();
     await broadcaster.flush();
     await cleanup(temporaryDirectory);
     await factory.cleanup();
@@ -89,6 +89,7 @@ describe('LocalFileRegistry', () => {
       );
 
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       expect(addSpy).toHaveBeenCalledTimes(1);
 
@@ -113,6 +114,7 @@ describe('LocalFileRegistry', () => {
 
       await deleteFile(filePath);
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       const list = await queryFileRegistryRecords(db, {});
       expect(list.length).toBe(0);
@@ -202,6 +204,7 @@ describe('LocalFileRegistry', () => {
       const addSpy = vi.spyOn(core.managers.spaceFileList, 'add');
 
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       expect(addSpy).not.toHaveBeenCalled();
 
@@ -235,6 +238,7 @@ describe('LocalFileRegistry', () => {
       await generateRandomFile(filePath, 2);
 
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
       await localFileRegistry.onChangeEvent(filePath);
 
       // wait until the file-indexing settles
@@ -268,6 +272,7 @@ describe('LocalFileRegistry', () => {
         spaceId: 1,
       });
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       const processSpy = vi.spyOn(localFileRegistry, 'processFileIndex');
 
@@ -285,7 +290,7 @@ describe('LocalFileRegistry', () => {
       vi.useRealTimers();
     });
 
-    it('should set pending flag when changes occur during active indexing', async () => {
+    it('should run one follow-up index when a change occurs during active indexing', async () => {
       vi.useFakeTimers();
 
       const session = core.managers.session;
@@ -302,6 +307,7 @@ describe('LocalFileRegistry', () => {
         spaceId: 1,
       });
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       const originalProcess = localFileRegistry.processFileIndex;
       const processSpy = vi
@@ -329,6 +335,128 @@ describe('LocalFileRegistry', () => {
     });
   });
 
+  describe('cooldown tracking', () => {
+    it('tracks only files that received a change event', async () => {
+      await generateFileTreeRecord(db, {
+        fileSourcePath: filePath,
+        spacePath: '/',
+        spaceFilename: 'file.txt',
+        spaceId: 1,
+      });
+
+      await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
+
+      // startup reconciliation indexes every registry; it must not create
+      // cooldown entries for files that never changed
+      expect(localFileRegistry.listCooldownStates()).toHaveLength(0);
+
+      const session = core.managers.session;
+      session.set('files.localChangeBackoff', {
+        baseDelay: 10,
+        maxDelay: 15,
+        backoffIncrement: 1,
+      });
+
+      await generateRandomFile(filePath, 2);
+      await localFileRegistry.onChangeEvent(filePath);
+
+      const state = localFileRegistry.getCooldownState(filePath);
+      expect(state).toBeDefined();
+      expect(state!.status).toBe('scheduled');
+      expect(state!.changeCount).toBe(1);
+
+      // path-scoped queries never enumerate other files
+      expect(localFileRegistry.getCooldownStates([filePath])).toHaveLength(1);
+      expect(
+        localFileRegistry.getCooldownStates(['/not-tracked']),
+      ).toHaveLength(0);
+
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    it('cancels an in-flight pass when a change arrives', async () => {
+      await generateFileTreeRecord(db, {
+        fileSourcePath: filePath,
+        spacePath: '/',
+        spaceFilename: 'file.txt',
+        spaceId: 1,
+      });
+
+      await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
+
+      const cancelSpy = vi.spyOn(localFileRegistry.indexing, 'cancel');
+
+      await generateRandomFile(filePath, 2);
+      await localFileRegistry.onChangeEvent(filePath);
+
+      expect(cancelSpy).toHaveBeenCalledWith(filePath);
+
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    it('reports pending until a changed file has been re-indexed', async () => {
+      await generateFileTreeRecord(db, {
+        fileSourcePath: filePath,
+        spacePath: '/',
+        spaceFilename: 'file.txt',
+        spaceId: 1,
+      });
+
+      await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
+
+      expect(localFileRegistry.getFileIndexingState(filePath)).toBe('idle');
+
+      const session = core.managers.session;
+      session.set('files.localChangeBackoff', {
+        baseDelay: 10,
+        maxDelay: 15,
+        backoffIncrement: 1,
+      });
+
+      await generateRandomFile(filePath, 2);
+      await localFileRegistry.onChangeEvent(filePath);
+
+      expect(localFileRegistry.getFileIndexingState(filePath)).toBe('pending');
+      expect(localFileRegistry.isFileIndexing(filePath)).toBe(true);
+
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(localFileRegistry.getFileIndexingState(filePath)).toBe('idle');
+      expect(localFileRegistry.isFileIndexing(filePath)).toBe(false);
+    });
+
+    it('clears cooldown state when the file is deleted', async () => {      await generateFileTreeRecord(db, {
+        fileSourcePath: filePath,
+        spacePath: '/',
+        spaceFilename: 'file.txt',
+        spaceId: 1,
+      });
+
+      await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
+
+      const session = core.managers.session;
+      session.set('files.localChangeBackoff', {
+        baseDelay: 10,
+        maxDelay: 15,
+        backoffIncrement: 1,
+      });
+
+      await generateRandomFile(filePath, 2);
+      await localFileRegistry.onChangeEvent(filePath);
+
+      expect(localFileRegistry.getCooldownState(filePath)).toBeDefined();
+
+      await deleteFile(filePath);
+      await localFileRegistry.onDeleteEvent(filePath);
+
+      expect(localFileRegistry.getCooldownState(filePath)).toBeUndefined();
+    });
+  });
+
   describe('onDeleteEvent', () => {
     it('should remove registry if the file has been deleted', async () => {
       const { registryId } = await generateFileTreeRecord(db, {
@@ -345,6 +473,7 @@ describe('LocalFileRegistry', () => {
       );
 
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
       await deleteFile(filePath);
       await localFileRegistry.onDeleteEvent(filePath);
 
@@ -364,6 +493,7 @@ describe('LocalFileRegistry', () => {
       );
 
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       const registryId = await localFileRegistry.add({
         spaceId: 1,
@@ -397,6 +527,7 @@ describe('LocalFileRegistry', () => {
   describe('remove', () => {
     it('should delete the registry and broadcast to the space', async () => {
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       const removeSpy = vi.spyOn(
         localFileRegistry.spaceFileListManager,
@@ -439,18 +570,25 @@ describe('LocalFileRegistry', () => {
   describe('progress tracking', () => {
     it('should have no active trackers when idle', async () => {
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
       expect(localFileRegistry.progressTrackers.size).toBe(0);
       expect(localFileRegistry.getProgressTracker(filePath)).not.toBeDefined();
     });
 
     it('should track progress while add() is indexing', async () => {
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
+
+      const snapshots: any[] = [];
 
       const addPromise = localFileRegistry.add({
         spaceId: 1,
         spacePath: '/docs',
         spaceFilename: 'file.txt',
         fileSourcePath: filePath,
+        onIndexingStart: (tracker: any) => {
+          tracker.on('progress', (snapshot: any) => snapshots.push(snapshot));
+        },
       });
 
       await vi.waitFor(
@@ -460,10 +598,7 @@ describe('LocalFileRegistry', () => {
         { timeout: 3000, interval: 10 },
       );
 
-      const tracker = localFileRegistry.getProgressTracker(filePath);
-
-      const snapshots: any[] = [];
-      tracker.on('progress', (snapshot: any) => snapshots.push(snapshot));
+      expect(localFileRegistry.getProgressTracker(filePath)).toBeDefined();
 
       await addPromise;
 
@@ -493,6 +628,7 @@ describe('LocalFileRegistry', () => {
       });
 
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       await generateRandomFile(filePath, 2);
       await localFileRegistry.onChangeEvent(filePath);
@@ -518,6 +654,7 @@ describe('LocalFileRegistry', () => {
   describe('watcher lifecycle', () => {
     it('should wait for in-flight watcher handlers before stop resolves', async () => {
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       let releaseHandler!: () => void;
       const handler = new Promise<void>((resolve) => {
@@ -544,6 +681,7 @@ describe('LocalFileRegistry', () => {
 
     it('should not surface rejected watcher handlers as unhandled rejections', async () => {
       await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
 
       localFileRegistry.onChangeEvent = vi.fn(async () => {
         throw new Error('handler failed');

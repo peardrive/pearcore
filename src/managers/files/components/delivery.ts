@@ -1,10 +1,10 @@
 import { DEFAULT_CHUNK_SIZE } from '../../../constants/global.constants.js';
 import * as MESSAGES from '../../../constants/messages.constants.js';
 import { hexToUint8, hex, randomNonce } from '../../../utils/crypto.utils.js';
-import { getFileChunk } from '../../../utils/files.utils.js';
+import { getFileChunk } from '../../../utils/files/index.js';
 import { FrameTypes, type MuxManager } from '../../multiplexer.manager.js';
 import type { SessionManager } from '../../session.manager.js';
-import type { FileHandlerCache } from './cache.js';
+import type { FilePipelineManager } from './pipelines.js';
 import type { LocalFileWatcher } from './watcher.js';
 
 type DeliveryTask = { 
@@ -16,9 +16,18 @@ type DeliveryTask = {
 export interface FileContentDeliveryDependencies {
   sessionManager: Pick<SessionManager, 'getDatabase'>;
   muxManager: Pick<MuxManager, 'send'>;
-  fileCache: Pick<FileHandlerCache, 'acquire' | 'release' | 'eject'>;
+  pipelines: Pick<FilePipelineManager, 'acquire' | 'release' | 'invalidate'>;
   /** Shared local-file bus; changes and deletions abort active streams. */
   fileWatcher: Pick<LocalFileWatcher, 'on' | 'off'>;
+  /**
+   * Reports whether the file's indexing state is not `idle` (in flight,
+   * pending, or deferred).
+   *
+   * Delivery refuses to stream such a file: the Merkle tree peers know about
+   * describes the previous content, so the bytes on disk no longer match the
+   * advertised root hash.
+   */
+  isFileBusy?: (filePath: string) => boolean;
 }
 
 export class FileContentDeliveryManager {
@@ -27,22 +36,25 @@ export class FileContentDeliveryManager {
   fileTasks: Map<string, Set<AbortController>>;
   deliveryTasksByKey: Map<string, Set<DeliveryTask>>;
   taskPromises: Map<string, Promise<{ succeed: boolean, reason: string }>>;
+  /** Reports whether the file's indexing state is not `idle`. */
+  isFileBusy: (filePath: string) => boolean;
 
   constructor(managers: FileContentDeliveryDependencies) {
     this.sessionManager = managers.sessionManager;
     this.muxManager = managers.muxManager;
-    this.fileCache = managers.fileCache;
+    this.pipelines = managers.pipelines;
     this.fileWatcher = managers.fileWatcher;
+    this.isFileBusy = managers.isFileBusy ?? (() => false);
 
     // stable listeners so they can be detached on stop
     this.onFileChange = (filePath: string) => {
       this.abortTasksForFilePath(filePath);
-      this.fileCache.eject(filePath).catch(() => {}); // file may already be gone
+      this.pipelines.invalidate(filePath).catch(() => {}); // file may already be gone
     };
 
     this.onFileDelete = (filePath: string) => {
       this.abortTasksForFilePath(filePath);
-      this.fileCache.eject(filePath).catch(() => {}); // file may already be gone
+      this.pipelines.invalidate(filePath).catch(() => {}); // file may already be gone
     };
 
     this.fileTasks = new Map(); // filePath -> Set<AbortController>
@@ -54,7 +66,7 @@ export class FileContentDeliveryManager {
     return this.sessionManager.getDatabase().db;
   }
 
-  createOwner(key: string) {
+  createPipelineOwner(key: string) {
     return `delivery:${key}:${hex(randomNonce())}`;
   }
 
@@ -104,7 +116,8 @@ export class FileContentDeliveryManager {
    * @param params.filePath - The path to the target file.
    * @param params.startLeaf - The starting leaf index (inclusive).
    * @param params.endLeaf - The ending leaf index (inclusive).
-   * @returns */
+   * @returns The task creation result with a success flag and reason.
+   */
   async createTask(params: any) {
     const {
       socket,
@@ -114,6 +127,16 @@ export class FileContentDeliveryManager {
       startLeaf,
       endLeaf,
     } = params;
+
+    // Refuse a file that is being rewritten or re-indexed: the tree peers know
+    // about describes the previous content, so the bytes would not match the
+    // advertised root hash.
+    if (this.isFileBusy(filePath)) {
+      return {
+        succeed: false,
+        reason: MESSAGES.FILE_INDEXING_IN_PROGRESS_MESSAGE,
+      };
+    }
 
     const controller = new AbortController();
     if (!this.fileTasks.has(filePath)) {
@@ -129,42 +152,35 @@ export class FileContentDeliveryManager {
     this.fileTasks.get(filePath)!.add(controller);
 
     let fileHandler;
-    let fileOwner = null;
+    let pipelineOwner = null;
     try {
-      fileOwner = this.createOwner(key);
-      fileHandler = await this.fileCache.acquire(filePath, fileOwner);
+      pipelineOwner = this.createPipelineOwner(key);
+      fileHandler = await this.pipelines.acquire(filePath, pipelineOwner);
     } catch (error) {
       fileHandler = null;
     }
 
-    // in case of failure to acquire file-read lane, 
-    // we should abort all tasks that rely on that file.
+    // If the read pipeline cannot be acquired, remove this task and report the
+    // file as inaccessible.
     if (!fileHandler) {
-      const fileTaskSet = this.fileTasks.get(filePath);
-      if (fileTaskSet) {
-        fileTaskSet.delete(controller);
-
-        if (fileTaskSet.size === 0) {
-          this.fileTasks.delete(filePath);
-        }
-      }
-
-      const keyTaskSet = this.deliveryTasksByKey.get(key);
-      if (keyTaskSet) {
-        // Find and delete the specific task meta object
-        for (const item of keyTaskSet) {
-          if (item.controller === controller) {
-            keyTaskSet.delete(item);
-            break;
-          }
-        }
-
-        if (keyTaskSet.size === 0) {
-          this.deliveryTasksByKey.delete(key);
-        }
-      }
+      this.removeTask(filePath, key, controller);
 
       return { succeed: false, reason: MESSAGES.FILE_NOT_ACCESSIBLE_MESSAGE };
+    }
+
+    // The state can change between the check above and the handler becoming
+    // available, so check again before a single byte is streamed.
+    if (this.isFileBusy(filePath)) {
+      if (pipelineOwner) {
+        await this.pipelines.release(pipelineOwner);
+      }
+
+      this.removeTask(filePath, key, controller);
+
+      return {
+        succeed: false,
+        reason: MESSAGES.FILE_INDEXING_IN_PROGRESS_MESSAGE,
+      };
     }
 
     const streamPromise = this.stream({
@@ -173,7 +189,7 @@ export class FileContentDeliveryManager {
       endLeaf,
       key,
       fileHandler,
-      fileOwner,
+      pipelineOwner,
       signal: controller.signal,
     })
       .then(() => ({ succeed: true, reason: 'Stream completed' }))
@@ -185,30 +201,7 @@ export class FileContentDeliveryManager {
         return { succeed: false, reason: error.message || 'Stream failed' };
       })
       .finally(() => {
-        const fileTaskSet = this.fileTasks.get(filePath);
-
-        if (fileTaskSet) {
-          fileTaskSet.delete(controller);
-
-          if (fileTaskSet.size === 0) {
-            this.fileTasks.delete(filePath);
-          }
-        }
-
-        const keyTaskSet = this.deliveryTasksByKey.get(key);
-
-        if (keyTaskSet) {
-          for (const item of keyTaskSet) {
-            if (item.controller === controller) {
-              keyTaskSet.delete(item);
-              break;
-            }
-          }
-
-          if (keyTaskSet.size === 0) {
-            this.deliveryTasksByKey.delete(key);
-          }
-        }
+        this.removeTask(filePath, key, controller);
 
         if (this.taskPromises.get(key) === streamPromise) {
           this.taskPromises.delete(key);
@@ -219,8 +212,46 @@ export class FileContentDeliveryManager {
     return { succeed: true, reason: 'task has been created successfully' };
   }
 
+  /**
+   * Removes a task from the per-file and per-key registries.
+   * @param filePath - Path the task reads from.
+   * @param key - Download key of the request.
+   * @param controller - Abort controller identifying the task.
+   */
+  private removeTask(
+    filePath: string,
+    key: string,
+    controller: AbortController,
+  ): void {
+    const fileTaskSet = this.fileTasks.get(filePath);
+
+    if (fileTaskSet) {
+      fileTaskSet.delete(controller);
+
+      if (fileTaskSet.size === 0) {
+        this.fileTasks.delete(filePath);
+      }
+    }
+
+    const keyTaskSet = this.deliveryTasksByKey.get(key);
+
+    if (keyTaskSet) {
+      // find and delete the specific task meta object
+      for (const item of keyTaskSet) {
+        if (item.controller === controller) {
+          keyTaskSet.delete(item);
+          break;
+        }
+      }
+
+      if (keyTaskSet.size === 0) {
+        this.deliveryTasksByKey.delete(key);
+      }
+    }
+  }
+
   async stream(params: any) {
-    const { socket, startLeaf, endLeaf, key, fileHandler, fileOwner, signal } =
+    const { socket, startLeaf, endLeaf, key, fileHandler, pipelineOwner, signal } =
       params;
 
     const keyBuffer = hexToUint8(key);
@@ -264,8 +295,8 @@ export class FileContentDeliveryManager {
         signal.removeEventListener('abort', abortHandler);
       }
 
-      if (fileOwner) {
-        await this.fileCache.release(fileOwner);
+      if (pipelineOwner) {
+        await this.pipelines.release(pipelineOwner);
       }
     }
   }
@@ -273,7 +304,8 @@ export class FileContentDeliveryManager {
   /**
    * Wait for a specific task to finish
    * @param key - The task key.
-   * @returns */
+   * @returns The task result with a success flag and reason.
+   */
   async waitForTask(key: string) {
     const promise = this.taskPromises.get(key);
     if (!promise) {

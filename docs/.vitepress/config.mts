@@ -20,6 +20,8 @@ export default defineConfig({
   base: BASE,
   cleanUrls: true,
   lastUpdated: true,
+  // Reserve internal/ for non-published notes; the directory may not exist yet.
+  srcExclude: ['internal/**'],
   sitemap: {
     hostname: SITE_URL,
     lastmodDateOnly: false,

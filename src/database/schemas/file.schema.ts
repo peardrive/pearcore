@@ -25,25 +25,31 @@ import { spaces } from './space.schema.js';
  * - leafCount: Total number of leaf nodes for complete Merkle Tree.
  * - height: The height of Merkle Tree indexing.
  */
-export const fileRegistry = sqliteTable('file_registry', {
-  id: integer('id').primaryKey(),
+export const fileRegistry = sqliteTable(
+  'file_registry',
+  {
+    id: integer('id').primaryKey(),
 
-  fileSourcePath: text('file_path').notNull(),
-  timestamp: integer('timestamp').notNull(),
+    fileSourcePath: text('file_path').notNull(),
+    timestamp: integer('timestamp').notNull(),
 
-  spaceId: integer('space_id')
-    .notNull()
-    .references(() => spaces.id, { onDelete: 'cascade' }),
+    spaceId: integer('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
 
-  spacePath: text('space_path').notNull(),
-  spaceFilename: text('space_filename').notNull(),
+    spacePath: text('space_path').notNull(),
+    spaceFilename: text('space_filename').notNull(),
 
-  rootHash: text('root_hash').notNull(),
-  metaHash: text('meta_hash').notNull(),
+    rootHash: text('root_hash').notNull(),
+    metaHash: text('meta_hash').notNull(),
 
-  leafCount: integer('leaf_count').notNull(),
-  height: integer('height').notNull(),
-});
+    leafCount: integer('leaf_count').notNull(),
+    height: integer('height').notNull(),
+  },
+  (table) => [
+    index('file_path_index').on(table.fileSourcePath),
+  ],
+);
 
 /**
  * FileIndex table definition.
@@ -52,13 +58,13 @@ export const fileRegistry = sqliteTable('file_registry', {
  * branch level and the related tree root.
  *
  * Columns:
- * - registryId: Primary Key. Unique Integer identifier for file index.
- * - rootHash: The root hash value generated from Merkele Tree indexing.
- * - level: The height level that node is currenctly placed. Level 0 is the root.
+ * - registryId: Reference to the file_registry row (part of the composite primary key).
+ * - rootHash: The root hash value generated from Merkle Tree indexing.
+ * - level: The height level that node is currently placed. Level 0 is the root.
  * - hash: The node's hash value.
  * - parentHash: The higher branch hash value.
- * - leaftIndex: the index of the leaf in the level 0.
- * - nodeIndex: the index of the node within the level.
+ * - leafIndex: Leaf position at the leaf level; null for inner nodes.
+ * - nodeIndex: The index of the node within the level.
  */
 export const fileIndex = sqliteTable(
   'file_index',
@@ -77,7 +83,7 @@ export const fileIndex = sqliteTable(
     leafIndex: integer('leaf_index'),
   },
   (table) => [
-    // Create a composite publicKey from rootHash and node's hash
+    // Composite primary key: one row per (registry, level, node index)
     primaryKey({ columns: [table.registryId, table.level, table.nodeIndex] }),
     index('level_index').on(table.level),
     index('nodeIndex_index').on(table.nodeIndex),

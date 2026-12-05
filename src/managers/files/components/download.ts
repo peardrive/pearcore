@@ -8,7 +8,7 @@ import {
   getTemporarySourcePathForSpaceFile,
   createDownloadRecord,
   setDownloadAsComplete,
-} from '../../../utils/files.utils.js';
+} from '../../../utils/files/index.js';
 import { parseFilePath } from '../../../utils/parsers.utils.js';
 import { createChild } from '../../../logger.js';
 import { hex, hash } from '../../../utils/crypto.utils.js';
@@ -30,7 +30,7 @@ export class SpaceDownloadTask {
     this.messageManager = managers.messageManager;
     this.socketManager = managers.socketManager;
     this.connectionManager = managers.connectionManager;
-    this.fileCache = managers.fileCache;
+    this.pipelines = managers.pipelines;
 
     // state
     this.downloadComplete = false;
@@ -89,19 +89,21 @@ export class SpaceDownloadTask {
     return this.key;
   }
 
-  get fileOwner() {
+  get pipelineOwner() {
     return this.key ? `download:${this.key}` : null;
   }
 
   /**
    * Acquire the shared write handler for the temporary file.
+   *
+   * @returns The acquired write handler.
    */
-  async acquireFileHandler() {
-    if (!this.fileOwner) {
+  async acquireWritePipeline() {
+    if (!this.pipelineOwner) {
       throw new Error('Download key is not set');
     }
 
-    return await this.fileCache.acquire(this.tempFilePath, this.fileOwner, {
+    return await this.pipelines.acquire(this.tempFilePath, this.pipelineOwner, {
       mode: 'write',
     });
   }
@@ -109,10 +111,10 @@ export class SpaceDownloadTask {
   /**
    * Release the shared write handler for the temporary file.
    */
-  async releaseFileHandler() {
-    if (!this.fileOwner) return;
+  async releaseWritePipeline() {
+    if (!this.pipelineOwner) return;
 
-    await this.fileCache.release(this.fileOwner);
+    await this.pipelines.release(this.pipelineOwner);
   }
 
   _buildStack() {
@@ -150,7 +152,7 @@ export class SpaceDownloadTask {
 
   /**
    * Resume a download from a previously persisted download record.
-   * @param record
+   * @param record - Persisted download record to resume from.
    * @param record.finalDestination - Final destination path for the downloaded file.
    * @param record.lastPushedLeaf - The last pushed leaf into the file.
    * @param record.registryId - The file registry ID
@@ -197,7 +199,7 @@ export class SpaceDownloadTask {
       this.leafCount = savedTree.leafCount;
     }
 
-    const fileHandler = await this.acquireFileHandler();
+    const fileHandler = await this.acquireWritePipeline();
 
     this._buildStack();
 
@@ -218,7 +220,7 @@ export class SpaceDownloadTask {
 
   /**
    * Start a brand new download.
-   * @param params
+   * @param params - The parameters object.
    * @param params.space - The space record object
    * @param params.spaceFilePath - The virtual file path inside space
    * @param params.rootHash - root hash of the file
@@ -291,12 +293,12 @@ export class SpaceDownloadTask {
     }
 
     await this.writer?.close();
-    await this.releaseFileHandler();
+    await this.releaseWritePipeline();
   }
 
   /**
    * Event handlers for SpaceHashList messages received from providers.
-   * @param params
+   * @param params - The parameters object.
    * @param params.message - Received SpaceHashList message
    * @param params.topics - Provider's subscribed topics
    */
@@ -357,7 +359,7 @@ export class SpaceDownloadTask {
     }
 
     const fileHandler =
-      this.writer?.fileHandler ?? (await this.acquireFileHandler());
+      this.writer?.fileHandler ?? (await this.acquireWritePipeline());
 
     if (!this.writer) {
       this.writer = new SequentialWriter({
@@ -386,7 +388,7 @@ export class SpaceDownloadTask {
 
     // release the write handler before moving the file to its final destination
     await this.writer?.close();
-    await this.releaseFileHandler();
+    await this.releaseWritePipeline();
 
     await setDownloadAsComplete(this.db, this.registryId);
     await this.stop();
@@ -398,9 +400,9 @@ export class SpaceDownloadTask {
 
   /**
    * Callback for receiving incoming chunks
-   * @param leafIndex
-   * @param chunk
-   * @param publicKey
+   * @param leafIndex - Index of the received leaf.
+   * @param chunk - Raw chunk bytes for the leaf.
+   * @param publicKey - Public key of the provider that sent the chunk.
    */
   async handleChunk(leafIndex: number, chunk: Buffer, publicKey: string) {
     if (this.downloadComplete) return;
@@ -456,10 +458,9 @@ export class SpaceDownloadTask {
   }
 
   /**
-   * Get snapshot of progress of the download
-   *  percent: Number|null,
-   *  contributions: Array<{ source: string, percent: Number }>
-   * }}
+   * Get snapshot of progress of the download.
+   *
+   * @returns Current progress percentage and contribution breakdown.
    */
   getProgress() {
     return this.tracker.snapshot();
@@ -467,7 +468,7 @@ export class SpaceDownloadTask {
 
   /**
    * Attach callback function to track the progress of the download
-   * @param callback
+   * @param callback - Called with each progress snapshot.
    */
   onProgress(callback: (snapshot: any) => void) {
     this.tracker.on('progress', callback);
@@ -475,7 +476,7 @@ export class SpaceDownloadTask {
 
   /**
    * Detach callback from tracker event emitter
-   * @param callback
+   * @param callback - Progress callback to detach.
    */
   offProgress(callback: (snapshot: any) => void) {
     this.tracker.off('progress', callback);
@@ -483,7 +484,7 @@ export class SpaceDownloadTask {
 
   /**
    * Attach callback function to track when the download completes.
-   * @param callback
+   * @param callback - Called when the download finishes.
    */
   onComplete(callback: () => void) {
     if (this.downloadComplete) {

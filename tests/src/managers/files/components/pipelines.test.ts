@@ -5,29 +5,29 @@ import {
   generateRandomFile,
   makeTempDir,
 } from '../../../../helpers/general.utils.js';
-import { FileHandlerCache } from '../../../../../src/managers/files/components/cache.js';
+import { FilePipelineManager } from '../../../../../src/managers/files/components/pipelines.js';
 
-describe('FileHandlerCache', () => {
+describe('FilePipelineManager', () => {
   let rootDirectory: any;
   let testFilePath: any;
-  let cache: any;
+  let manager: any;
 
   beforeEach(async () => {
     rootDirectory = await makeTempDir();
     testFilePath = path.join(rootDirectory, 'testfile');
 
     await generateRandomFile(testFilePath, 2); // 2MB
-    cache = new FileHandlerCache();
+    manager = new FilePipelineManager();
   });
 
   afterEach(async () => {
-    await cache.stop();
+    await manager.stop();
     await cleanup(rootDirectory);
   });
 
   it('should open a file and return a handler', async () => {
     const key = 'x01';
-    const handler = await cache.acquire(testFilePath, key);
+    const handler = await manager.acquire(testFilePath, key);
 
     expect(handler).toBeDefined();
     expect(typeof handler.stat).toBe('function');
@@ -35,9 +35,9 @@ describe('FileHandlerCache', () => {
     const stats = await handler.stat();
     expect(stats.size).toBeGreaterThan(0);
 
-    const entry = cache.handlers.get(testFilePath);
+    const entry = manager.pipelines.get(testFilePath);
     expect(entry.read.refs).toBe(1);
-    expect(cache.owners.get(key)).toEqual({
+    expect(manager.leases.get(key)).toEqual({
       filePath: testFilePath,
       mode: 'read',
     });
@@ -48,19 +48,19 @@ describe('FileHandlerCache', () => {
     const key2 = '0x2';
 
     const [handler1, handler2] = await Promise.all([
-      cache.acquire(testFilePath, key1),
-      cache.acquire(testFilePath, key2),
+      manager.acquire(testFilePath, key1),
+      manager.acquire(testFilePath, key2),
     ]);
 
     expect(handler1).toBe(handler2);
 
-    const entry = cache.handlers.get(testFilePath);
+    const entry = manager.pipelines.get(testFilePath);
     expect(entry.read.refs).toBe(2);
-    expect(cache.owners.get(key1)).toEqual({
+    expect(manager.leases.get(key1)).toEqual({
       filePath: testFilePath,
       mode: 'read',
     });
-    expect(cache.owners.get(key2)).toEqual({
+    expect(manager.leases.get(key2)).toEqual({
       filePath: testFilePath,
       mode: 'read',
     });
@@ -72,70 +72,72 @@ describe('FileHandlerCache', () => {
     const file2 = path.join(rootDirectory, 'another');
     await generateRandomFile(file2, 1);
 
-    await cache.acquire(file1, key);
-    await expect(cache.acquire(file2, key)).rejects.toThrow(/already acquired/);
+    await manager.acquire(file1, key);
+    await expect(manager.acquire(file2, key)).rejects.toThrow(
+      /already holds a file pipeline/,
+    );
   });
 
   it('should drop a reference and close the handle when refCount reaches zero', async () => {
     const key = 'lastKey0x1';
-    const handler = await cache.acquire(testFilePath, key);
+    const handler = await manager.acquire(testFilePath, key);
     expect(handler).toBeDefined();
 
-    let entry = cache.handlers.get(testFilePath);
+    let entry = manager.pipelines.get(testFilePath);
     expect(entry.read.refs).toBe(1);
 
     // drop the task assigned to the key
-    await cache.release(key);
+    await manager.release(key);
 
-    expect(cache.handlers.has(testFilePath)).toBe(false);
-    expect(cache.owners.has(key)).toBe(false);
+    expect(manager.pipelines.has(testFilePath)).toBe(false);
+    expect(manager.leases.has(key)).toBe(false);
   });
 
   it('should keep separate read and write lanes for the same file', async () => {
     const readOwner = 'read-owner';
     const writeOwner = 'write-owner';
 
-    const readHandler = await cache.acquire(testFilePath, readOwner);
-    const writeHandler = await cache.acquire(testFilePath, writeOwner, {
+    const readHandler = await manager.acquire(testFilePath, readOwner);
+    const writeHandler = await manager.acquire(testFilePath, writeOwner, {
       mode: 'write',
     });
 
     expect(readHandler).not.toBe(writeHandler);
 
-    const entry = cache.handlers.get(testFilePath);
+    const entry = manager.pipelines.get(testFilePath);
     expect(entry.read.refs).toBe(1);
     expect(entry.write.refs).toBe(1);
 
-    await cache.release(readOwner);
-    expect(cache.handlers.has(testFilePath)).toBe(true);
+    await manager.release(readOwner);
+    expect(manager.pipelines.has(testFilePath)).toBe(true);
 
-    await cache.release(writeOwner);
-    expect(cache.handlers.has(testFilePath)).toBe(false);
+    await manager.release(writeOwner);
+    expect(manager.pipelines.has(testFilePath)).toBe(false);
   });
 
   it('should retry opening a file after a failed acquisition', async () => {
     const missingPath = path.join(rootDirectory, 'missing-file');
 
-    await expect(cache.acquire(missingPath, 'missing-owner')).rejects.toThrow();
-    expect(cache.has(missingPath)).toBe(false);
-    expect(cache.owners.has('missing-owner')).toBe(false);
+    await expect(manager.acquire(missingPath, 'missing-owner')).rejects.toThrow();
+    expect(manager.has(missingPath)).toBe(false);
+    expect(manager.leases.has('missing-owner')).toBe(false);
 
     await generateRandomFile(missingPath, 1);
 
-    const handler = await cache.acquire(missingPath, 'retry-owner');
+    const handler = await manager.acquire(missingPath, 'retry-owner');
     expect(handler).toBeDefined();
 
-    await cache.release('retry-owner');
-    expect(cache.has(missingPath)).toBe(false);
+    await manager.release('retry-owner');
+    expect(manager.has(missingPath)).toBe(false);
   });
 
-  it('should eject all handlers and owners for a file', async () => {
-    await cache.acquire(testFilePath, 'read-owner');
-    await cache.acquire(testFilePath, 'write-owner', { mode: 'write' });
+  it('should invalidate every pipeline and lease for a file', async () => {
+    await manager.acquire(testFilePath, 'read-owner');
+    await manager.acquire(testFilePath, 'write-owner', { mode: 'write' });
 
-    await cache.eject(testFilePath);
+    await manager.invalidate(testFilePath);
 
-    expect(cache.has(testFilePath)).toBe(false);
-    expect(cache.owners.size).toBe(0);
+    expect(manager.has(testFilePath)).toBe(false);
+    expect(manager.leases.size).toBe(0);
   });
 });

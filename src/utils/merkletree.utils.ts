@@ -57,8 +57,10 @@ const toHex = (buffer: Uint8Array | null): string | null =>
   notNull(buffer) ? hex(buffer) : null;
 
 /**
- * Calculate the number of leaf hashes that will be generated for a specific file given the file-size in bytes and the chunk-size
- * @returns - total number of leafs.
+ * Calculate the number of leaf hashes that will be generated for a specific file given the file-size in bytes and the chunk-size.
+ * @param fileSize - File size in bytes.
+ * @param chunkSize - Size of each leaf chunk in bytes.
+ * @returns Total number of leaves.
  */
 export function getLeafCount(
   fileSize: number,
@@ -74,7 +76,7 @@ export function getLeafCount(
  * @param [params.size] - size of the input file.
  * @param [params.chunkSize=DEFAULT_CHUNK_SIZE] - size of leaf chunks.
  * @param [params.onLeaf] - optional callback function called to track leaf hash generation
- *
+ * @returns The generated Merkle tree.
  */
 export async function generateMerkleTree({
   stream,
@@ -96,7 +98,6 @@ export async function generateMerkleTree({
   }
 
   const leafCount = getLeafCount(size, chunkSize);
-  const height = Math.ceil(Math.log2(leafCount));
 
   const leafHashes: Uint8Array[] = [];
 
@@ -144,6 +145,29 @@ export async function generateMerkleTree({
       `Merkle leaf mismatch. Expected ${leafCount}, got ${leafHashes.length}`,
     );
   }
+
+  return buildMerkleTreeFromLeafHashes(leafHashes);
+}
+
+/**
+ * Builds the complete Merkle tree from already-computed leaf hashes.
+ *
+ * This is the pure part of {@link generateMerkleTree}: it performs no I/O and
+ * no hashing of file content, so indexing workers can compute leaf hashes with
+ * exact chunk reads and then reuse this builder. The resulting structure is
+ * identical to the one produced by the streaming implementation.
+ *
+ * @param leafHashes - Leaf hashes in file order (one per chunk).
+ * @returns The Merkle tree with hex-encoded hashes and its root hash.
+ */
+export function buildMerkleTreeFromLeafHashes(
+  leafHashes: Uint8Array[],
+): MerkleTree {
+  if (leafHashes.length === 0) {
+    throw new Error('Merkle tree requires at least one leaf hash');
+  }
+
+  const height = Math.ceil(Math.log2(leafHashes.length));
 
   const levels: RawMerkleNode[][] = [];
 
@@ -220,6 +244,7 @@ export async function generateMerkleTree({
  * Validates the structure of a single Merkle tree node.
  * Accepts untyped input because nodes arrive from remote peers.
  * @param input - The node object to validate.
+ * @returns Validation result with validity and reason.
  */
 export function validateMerkleNode(input: unknown): ValidationResult {
   const node = input as Partial<Record<keyof MerkleNode, unknown>>;
@@ -263,12 +288,12 @@ export function validateMerkleNode(input: unknown): ValidationResult {
 }
 
 /**
- * Validates the strucutre of the Merkle Tree.
- * @param tree - The tree object.
- * @param tree.levels - Array of levels, each level is an array of node objects.
- * @param tree.height - The height of the tree (root level = 0, leaf level = height).
- * @param tree.rootHash - The claimed root hash in hex string.
- * @returns - True if the tree is valid, false otherwise.
+ * Validates the structure of the Merkle Tree.
+ * @param input - The tree object.
+ * @param input.levels - Array of levels, each level is an array of node objects.
+ * @param input.height - The height of the tree (root level = 0, leaf level = height).
+ * @param input.rootHash - The claimed root hash in hex string.
+ * @returns Validation result with validity and reason.
  */
 export function validateMerkleTree(input: unknown): ValidationResult {
   const tree = input as Partial<Record<keyof MerkleTree, unknown>> & {

@@ -1,0 +1,1 @@
+CREATE INDEX `file_path_index` ON `file_registry` (`file_path`);

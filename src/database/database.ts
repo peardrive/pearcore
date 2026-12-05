@@ -16,6 +16,8 @@ export interface DatabaseConnection {
 
 /**
  * Ensure the migrations folder exists.
+ *
+ * @param migrationsDir - Directory containing Drizzle migrations.
  */
 async function ensureMigrationsFolder(migrationsDir: string): Promise<void> {
   try {
@@ -27,6 +29,10 @@ async function ensureMigrationsFolder(migrationsDir: string): Promise<void> {
 
 /**
  * Create a new SQLite database and apply migrations.
+ *
+ * @param dbPath - Filesystem path of the database file to create.
+ * @param migrationsDir - Directory containing Drizzle migrations.
+ * @returns The raw connection and its drizzle wrapper.
  */
 export async function createDatabase(
   dbPath: string,
@@ -36,6 +42,11 @@ export async function createDatabase(
 
   const sqlite = new Database(dbPath); // creates file if missing
   const db = drizzle(sqlite);
+
+  // Use WAL with NORMAL synchronous, matching `loadDatabase`.
+  sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('synchronous = NORMAL');
+  sqlite.pragma('busy_timeout = 5000');
 
   await ensureMigrationsFolder(migrationsDir);
 
@@ -47,6 +58,10 @@ export async function createDatabase(
 
 /**
  * Load an existing SQLite database and apply migrations.
+ *
+ * @param dbPath - Filesystem path of the database file to load.
+ * @param migrationsDir - Directory containing Drizzle migrations.
+ * @returns The raw connection and its drizzle wrapper.
  */
 export async function loadDatabase(
   dbPath: string,
@@ -80,6 +95,7 @@ export async function loadDatabase(
  * @param username - The account username.
  * @param root - The root directory where account data is stored.
  * @param [migrationsDir=DRIZZLE_MIGRATIONS_PATH] - Directory containing Drizzle migrations.
+ * @returns The account database connection.
  */
 export async function loadAccountDatabase(
   username: string,

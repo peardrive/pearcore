@@ -1,4 +1,7 @@
+import type { FileHandle } from 'node:fs/promises';
+import type { EventEmitter } from 'node:events';
 import * as EVENTS from '../../../constants/events.constants.js';
+import path from 'node:path';
 import { now } from '../../../utils/general.utils.js';
 import {
   getSpace,
@@ -11,16 +14,22 @@ import {
   posixPathJoin,
 } from '../../../utils/system.utils.js';
 import { createSpaceFileRecordSignature } from '../../../utils/protocol.utils.js';
+import type {
+  SignedSpaceFileRecord,
+  SpaceFileRecordPayload,
+} from '../../../utils/protocol.utils.js';
 import {
   deleteFileRecord,
+  deleteFileRecords,
   generateFileTreeRecord,
   queryFileRegistryRecords,
   getFileMetaHash,
-  updateFileTreeRecord,
+  updateFileTreeRecords,
   getDownloadRecord,
   getFileRegistryRecord,
+  listDownloadRegistryIds,
   type FileRegistryRecord,
-} from '../../../utils/files.utils.js';
+} from '../../../utils/files/index.js';
 import {
   generateMerkleTree,
   getLeafCount,
@@ -29,14 +38,25 @@ import {
 import { createChild } from '../../../logger.js';
 import { ProgressTracker } from './progress.js';
 import { DEFAULT_CHUNK_SIZE } from '../../../constants/global.constants.js';
+import {
+  DEFAULT_FILES_INDEXING,
+  DEFAULT_FILES_LOCAL_CHANGE_BACKOFF,
+} from '../../session.manager.js';
 import { hex, randomNonce } from '../../../utils/crypto.utils.js';
+import {
+  IndexingService,
+  FileCooldownTable,
+} from './indexing/index.js';
+import type {
+  CooldownReason,
+  CooldownState,
+  CooldownStatus,
+} from './indexing/index.js';
 import type { Database } from '../../../types/database.js';
-import type { FileHandle } from 'node:fs/promises';
-import type { EventEmitter } from 'node:events';
 import type { SessionManager, FilesSession } from '../../session.manager.js';
 import type { SpaceFileListManager } from '../files.manager.js';
 import type { FileEventBroadcaster } from './events.js';
-import type { FileHandlerCache } from './cache.js';
+import type { FilePipelineManager } from './pipelines.js';
 import type { LocalFileWatcher } from './watcher.js';
 
 const logger = createChild('LocalFileRegistry');
@@ -44,36 +64,27 @@ const logger = createChild('LocalFileRegistry');
 /** Managers and shared state required by {@link LocalFileRegistry}. */
 export interface LocalFileRegistryDependencies {
   /** Credentials, configuration and database access. */
-  sessionManager: Pick<
-    SessionManager,
+  sessionManager: Pick<SessionManager,
     'getDatabase' | 'getCredentials' | 'session'
   >;
   /** Local view of the space file lists, kept in sync while indexing. */
   spaceFileListManager: Pick<SpaceFileListManager, 'add' | 'remove'>;
   /** Broadcasts file add/remove events to the space. */
   fileEventBroadcaster: Pick<FileEventBroadcaster, 'add'>;
-  /** Shared handler cache used for metadata hashing and tree generation. */
-  fileCache: Pick<FileHandlerCache, 'acquire' | 'release'>;
+  /**
+   * Shared read pipeline manager used to acquire file handlers for metadata
+   * hashing.
+   */
+  pipelines: Pick<FilePipelineManager, 'acquire' | 'release'>;
   /** Shared local-file bus; the registry subscribes to change and delete. */
-  fileWatcher: Pick<
-    LocalFileWatcher,
+  fileWatcher: Pick<LocalFileWatcher,
     'start' | 'add' | 'remove' | 'on' | 'off'
   >;
-}
-
-/** A space-file event before its signature is attached. */
-export interface SpaceFileEventPayload {
-  topic: string;
-  path: string;
-  publicKey: string;
-  secretKey: string;
-  timestamp: number;
-  rootHash: string;
-}
-
-/** A space-file event with its signature attached. */
-export interface SignedSpaceFileEvent extends SpaceFileEventPayload {
-  signature: string;
+  /**
+   * Optional indexing pool. Defaults to a pool configured from
+   * `files.indexing`; tests can inject an inline or instrumented instance.
+   */
+  indexingService?: IndexingService;
 }
 
 /** Metadata and callbacks for indexing a new local file. */
@@ -92,28 +103,50 @@ export interface DeleteLocalFileParams {
   registryId: number;
 }
 
+/**
+ * Local indexing state of a source file, used to gate reads.
+ *
+ * - idle: no indexing work pending; the file on disk matches the registry
+ * - indexing: the indexing pool is processing the file
+ * - pending: a change was seen and a re-index is queued or scheduled
+ * - deferred: repeated retries gave up; the file waits for a new event
+ */
+export type LocalFileIndexingState =
+  | 'idle'
+  | 'indexing'
+  | 'pending'
+  | 'deferred';
+
 export class LocalFileRegistry {
   emitter: Pick<EventEmitter, 'emit'>;
   sessionManager: LocalFileRegistryDependencies['sessionManager'];
   spaceFileListManager: LocalFileRegistryDependencies['spaceFileListManager'];
   fileEventBroadcaster: LocalFileRegistryDependencies['fileEventBroadcaster'];
-  fileCache: LocalFileRegistryDependencies['fileCache'];
+  pipelines: LocalFileRegistryDependencies['pipelines'];
   fileWatcher: LocalFileRegistryDependencies['fileWatcher'];
+
+  /** Queue + worker pool that hashes files off the main thread. */
+  indexing: IndexingService;
 
   /** Detachable listeners bound to the shared file watcher. */
   onWatcherChange: (filePath: string) => void;
   onWatcherDelete: (filePath: string) => void;
 
-  /** Pending re-indexing timers, keyed by source file path. */
-  backoffStates: Map<string, { timeout: NodeJS.Timeout; delay: number }>;
+  /** Pending re-indexing state, keyed by source file path. */
+  cooldowns: FileCooldownTable;
   /** Source files that are currently being indexed. */
   indexingInProgress: Map<string, boolean>;
   /** Source files that changed while their indexing was still running. */
-  pendingAfterIndex: Map<string, boolean>;
+  pendingAfterIndex: Map<string, CooldownReason>;
   /** Active progress trackers, keyed by source file path. */
   progressTrackers: Map<string, ProgressTracker>;
   /** Watcher handlers that started and have not settled yet. */
   pendingWatcherOperations: Set<Promise<void>>;
+
+  /** Startup reconciliation tasks, one per source path group. */
+  initTasks: Array<Promise<void>>;
+  /** Settles when the current startup reconciliation pass finishes. */
+  initCompletion: Promise<void> | null;
 
   constructor(
     emitter: Pick<EventEmitter, 'emit'>,
@@ -121,16 +154,31 @@ export class LocalFileRegistry {
       sessionManager,
       spaceFileListManager,
       fileEventBroadcaster,
-      fileCache,
+      pipelines,
       fileWatcher,
+      indexingService,
     }: LocalFileRegistryDependencies,
   ) {
     this.emitter = emitter;
     this.sessionManager = sessionManager;
     this.spaceFileListManager = spaceFileListManager;
     this.fileEventBroadcaster = fileEventBroadcaster;
-    this.fileCache = fileCache;
+    this.pipelines = pipelines;
     this.fileWatcher = fileWatcher;
+
+    const indexingConfig = this.indexingConfig;
+
+    this.indexing =
+      indexingService ??
+      new IndexingService({
+        workers: indexingConfig.workers,
+        maxPending: indexingConfig.maxPending,
+        batchSize: indexingConfig.batchSize,
+        progressEveryLeaves: indexingConfig.progressEveryLeaves,
+        blockSize: indexingConfig.blockSize,
+        verifyBlocks: indexingConfig.verifyBlocks,
+        abortCheckEveryLeaves: indexingConfig.abortCheckEveryLeaves,
+      });
 
     // stable listeners so they can be detached from the shared watcher
     this.onWatcherChange = (filePath: string) => {
@@ -142,23 +190,29 @@ export class LocalFileRegistry {
     };
 
     /**
-     * Tracks scheduler re-indexing tasks for each file.
-     * @type {Map<string, { timeout: NodeJS.Timeout, delay: number }>}
+     * Per-file cooldown state for changed files.
+     *
+     * Each entry keeps the escalated delay, its scheduling status
+     * (see `CooldownStatus`) and the counters for the current change window,
+     * and owns the timer that re-indexes the path. A file that keeps changing
+     * backs off instead of being re-read every `baseDelay`.
+     *
+     * @type {FileCooldownTable}
      */
-    this.backoffStates = new Map();
+    this.cooldowns = new FileCooldownTable(this.backoffConfig);
 
     /**
-     * Labels source files that are being actively indexed. (filepath -> state)
-     * this helps the local file-change event to wait until current indexing has complete before
-     * creating new process, potentially create race collision.
+     * Source files with an indexing pass in progress, keyed by path.
+     * A watcher event for one of these paths is deferred until the pass
+     * settles.
      * @type {Map<string, boolean>}
      */
     this.indexingInProgress = new Map();
 
     /**
-     * Labels source files that received a file-change event while already being indexed,
-     * this helps follow-up indexing pass gets scheduled once the current one finishes.
-     * @type {Map<string, boolean>}
+     * Follow-up reason for paths that changed, retried or were cancelled while
+     * an indexing pass was running. Scheduled once that pass settles.
+     * @type {Map<string, CooldownReason>}
      */
     this.pendingAfterIndex = new Map();
 
@@ -176,6 +230,9 @@ export class LocalFileRegistry {
      * @type {Set<Promise<void>>}
      */
     this.pendingWatcherOperations = new Set();
+
+    this.initTasks = [];
+    this.initCompletion = null;
   }
 
   /**
@@ -206,11 +263,6 @@ export class LocalFileRegistry {
     return this.sessionManager.getDatabase().db!;
   }
 
-  /**
-   * Account credentials required to sign space-file events. Indexing is only
-   * reachable while an account is authenticated, so missing credentials are a
-   * programming error rather than a recoverable state.
-   */
   get credentials(): { publicKey: string; secretKey: string } {
     const { publicKey, secretKey } = this.sessionManager.getCredentials();
 
@@ -224,16 +276,31 @@ export class LocalFileRegistry {
   get backoffConfig(): FilesSession['localChangeBackoff'] {
     const config = this.sessionManager.session.get('files.localChangeBackoff');
 
-    if (!config) {
-      throw new Error('Missing files.localChangeBackoff configuration');
-    }
+    return {
+      ...DEFAULT_FILES_LOCAL_CHANGE_BACKOFF,
+      ...((config as Partial<FilesSession['localChangeBackoff']>) ?? {}),
+    };
+  }
 
-    return config as FilesSession['localChangeBackoff'];
+  /**
+   * Indexing configuration, with defaults applied when the session omits
+   * `files.indexing`.
+   *
+   * @returns Effective indexing configuration.
+   */
+  get indexingConfig(): FilesSession['indexing'] {
+    const config = this.sessionManager.session.get('files.indexing');
+
+    return {
+      ...DEFAULT_FILES_INDEXING,
+      ...((config as Partial<FilesSession['indexing']>) ?? {}),
+    };
   }
 
   /**
    * Get progressTracker instance for active file-indexing process.
    * @param sourceFilePath - the local file path.
+   * @returns The active tracker, or `undefined` when the file is not being indexed.
    */
   getProgressTracker(sourceFilePath: string) {
     return this.progressTrackers.get(sourceFilePath);
@@ -242,8 +309,9 @@ export class LocalFileRegistry {
   /**
    * Creates a unique owner token for a cached file handler.
    * @param filePath - the local file path.
+   * @returns Unique lease token for the pipeline.
    */
-  createFileOwner(filePath: string) {
+  createPipelineOwner(filePath: string) {
     return `registry:${filePath}:${hex(randomNonce())}`;
   }
 
@@ -251,26 +319,29 @@ export class LocalFileRegistry {
    * Run a callback with a cached read handler for the file.
    * @param filePath - the local file path.
    * @param callback - callback receiving the file handler.
+   * @returns The value produced by the callback.
    */
   async withFileHandler<T>(
     filePath: string,
     callback: (handler: FileHandle) => Promise<T>,
   ): Promise<T> {
-    const owner = this.createFileOwner(filePath);
-    const handler = await this.fileCache.acquire(filePath, owner);
+    const owner = this.createPipelineOwner(filePath);
+    const handler = await this.pipelines.acquire(filePath, owner);
 
     try {
       return await callback(handler);
     } finally {
-      await this.fileCache.release(owner);
+      await this.pipelines.release(owner);
     }
   }
 
   /**
    * Generate a Merkle tree from an already acquired file handler.
+   *
    * @param handler - the cached file handler.
    * @param size - file size in bytes.
    * @param [onLeaf] - optional leaf progress callback.
+   * @returns The Merkle tree built from the file content.
    */
   async generateTreeFromHandler(
     handler: FileHandle,
@@ -298,6 +369,7 @@ export class LocalFileRegistry {
 
   /**
    * Creates and adds signature to the event using public and secret keys.
+   * The secret key is only used for signing and is not part of the result.
    * @param event - The event object containing the record metadata.
    * @param event.topic - The space topic hash associated with the record.
    * @param event.path - The file path within the space.
@@ -305,21 +377,34 @@ export class LocalFileRegistry {
    * @param event.secretKey - The secret key used for signature.
    * @param event.timestamp - The timestamp when the event was created.
    * @param event.rootHash - The root hash of the space file.
+   * @returns The signed record without the secret key.
    */
   async createSignedEvent(
-    event: SpaceFileEventPayload,
-  ): Promise<SignedSpaceFileEvent> {
+    event: SpaceFileRecordPayload,
+  ): Promise<SignedSpaceFileRecord> {
+    const { topic, path, publicKey, timestamp, rootHash } = event;
     const signature = await createSpaceFileRecordSignature(event);
-    return { ...event, signature };
+
+    return { topic, path, publicKey, timestamp, rootHash, signature };
   }
 
+  /**
+   * Reconciles every local file registry against the files on disk.
+   *
+   * Registries are grouped by source path so a file shared into several spaces
+   * is hashed once. The pass itself runs in the indexing pool: `init()` groups
+   * the work, starts the watcher and returns, unless `files.indexing.waitForInit`
+   * is set. Use {@link whenIdle} to await completion.
+   */
   async init() {
-    const { publicKey, secretKey } = this.credentials;
     const spaceTopicMap = await getSpaceToTopicMap(this.db);
     const records = await queryFileRegistryRecords(this.db, {});
+    const downloadIds = await listDownloadRegistryIds(this.db);
 
-    // this code groups file regisries by the sourceFilePath
-    // which helps to avoid recomputing Merkle tree for identical files.
+    /**
+     * reduce() will group file regisries by the sourceFilePath
+     * which helps to avoid recomputing Merkle tree for identical files.
+     */
     const groups = records.reduce((map, rec) => {
       const key = rec.fileSourcePath;
       if (!map.has(key)) map.set(key, []);
@@ -328,146 +413,58 @@ export class LocalFileRegistry {
     }, new Map<string, FileRegistryRecord[]>());
 
     const sourcePaths: string[] = [];
+    const tasks: Array<Promise<void>> = [];
 
     for (const [sourcePath, registries] of groups) {
-      // delete the registry if the local file does not exists anymore
-      const sourceFileExists = await fileExists(sourcePath);
-      if (!sourceFileExists) {
-        for (const registry of registries) {
-          await deleteFileRecord(this.db, registry.id);
-        }
+      const pendingDownloads = registries.filter((registry) =>
+        downloadIds.has(registry.id),
+      );
 
-        continue;
-      }
+      if (pendingDownloads.length > 0) {
+        const settledRegistries = registries.filter(
+          (registry) => !downloadIds.has(registry.id),
+        );
 
-      const downloadPendingRegistries: FileRegistryRecord[] = [];
-      const settledRegistries: FileRegistryRecord[] = [];
-
-      for (const registry of registries) {
-        const downloadRecord = await getDownloadRecord(this.db, registry.id);
-        if (downloadRecord) {
-          downloadPendingRegistries.push(registry);
-        } else {
-          settledRegistries.push(registry);
-        }
-      }
-
-      const pendingCount = downloadPendingRegistries.length;
-      const settledCount = settledRegistries.length;
-
-      if (pendingCount > 0) {
-        if (settledCount > 0) {
-          // raise awarness about potential conflict between local registries and pending downloads fight over same file source
+        if (settledRegistries.length > 0) {
+          /**
+           * raise awarness about potential conflict between local registries
+           * and pending downloads fight over same file source
+           */
           logger.warn(
             {
               sourcePath,
-              downloadIds: downloadPendingRegistries.map((r) => r.id),
+              downloadIds: pendingDownloads.map((r) => r.id),
               registryIds: settledRegistries.map((r) => r.id),
             },
-            `Conflict: ${pendingCount} pending downloads and ${settledCount} settled registeries share the same path`,
+            `Conflict: ${pendingDownloads.length} pending downloads and ${settledRegistries.length} settled registeries share the same path`,
           );
         }
 
-        if (pendingCount > 1) {
-          // raise awareness about potential conflict between multiple pending downloads using same file source
+        if (pendingDownloads.length > 1) {
+          /**
+           * raise awareness about potential conflict between
+           * multiple pending downloads using same file source 
+           */
           logger.warn(
             {
               sourcePath,
-              downloadIds: downloadPendingRegistries.map((r) => r.id),
+              downloadIds: pendingDownloads.map((r) => r.id),
             },
-            `Conflict: ${pendingCount} pending downloads share same path`,
+            `Conflict: ${pendingDownloads.length} pending downloads share same path`,
           );
         }
 
         continue;
-      }
-
-      // checking the current meta hash against the registry
-      // ensures that the file hasn't been modified.
-      let currentMetaHash: string;
-      let tree: MerkleTree | null = null;
-      let rootHash: string;
-
-      try {
-        const result = await this.withFileHandler(
-          sourcePath,
-          async (handler) => {
-            const metaHash = await getFileMetaHash(handler);
-            const batchRequireUpdate = registries.some(
-              (reg) => reg.metaHash !== metaHash,
-            );
-
-            if (!batchRequireUpdate) {
-              return { metaHash, tree: null };
-            }
-
-            // calculate the Merkle tree once
-            const size = await getFileSize(sourcePath);
-            const leafCount = getLeafCount(size, DEFAULT_CHUNK_SIZE);
-            const tracker = new ProgressTracker({ total: leafCount });
-
-            this.progressTrackers.set(sourcePath, tracker);
-
-            try {
-              const tree = await this.generateTreeFromHandler(
-                handler,
-                size,
-                () => {
-                  tracker.record('local');
-                },
-              );
-
-              return { metaHash, tree };
-            } finally {
-              this.progressTrackers.delete(sourcePath);
-            }
-          },
-        );
-
-        currentMetaHash = result.metaHash;
-        tree = result.tree;
-        rootHash = tree ? tree.rootHash : registries[0].rootHash;
-      } catch (error) {
-        // skip the registry group if reading file has failed.
-        logger.warn({ sourcePath, error }, 'generating new tree failed');
-
-        continue;
-      }
-
-      if (tree) {
-        for (const reg of registries) {
-          await updateFileTreeRecord(this.db, {
-            registryId: reg.id,
-            metaHash: currentMetaHash,
-            tree: tree,
-          });
-        }
-      }
-
-      for (const registry of registries) {
-        const spaceFilePath = posixPathJoin(
-          registry.spacePath,
-          registry.spaceFilename,
-        );
-        const spaceTopicHash = spaceTopicMap.get(registry.spaceId)!;
-
-        const record = await this.createSignedEvent({
-          topic: spaceTopicHash,
-          path: spaceFilePath,
-          publicKey,
-          secretKey,
-          timestamp: now(),
-          rootHash,
-        });
-
-        // add the record to the local file list
-        this.spaceFileListManager.add(record);
-        // advertise the registry to the space
-        this.fileEventBroadcaster.add(EVENTS.SpaceFileEventOptions.ADD, record);
       }
 
       sourcePaths.push(sourcePath);
+      tasks.push(
+        this.reconcileSourcePath(sourcePath, registries, spaceTopicMap),
+      );
     }
+
+    this.initTasks = tasks;
+    this.initCompletion = Promise.allSettled(tasks).then(() => undefined);
 
     await this.fileWatcher.start(sourcePaths);
 
@@ -476,11 +473,164 @@ export class LocalFileRegistry {
     this.fileWatcher.off('delete', this.onWatcherDelete);
     this.fileWatcher.on('change', this.onWatcherChange);
     this.fileWatcher.on('delete', this.onWatcherDelete);
+
+    if (this.indexingConfig.waitForInit) {
+      await this.initCompletion;
+    }
+  }
+
+  /** Resolves once the startup pass and every queued indexing task finished. */
+  async whenIdle(): Promise<void> {
+    if (this.initCompletion) {
+      await this.initCompletion;
+    }
+
+    await this.indexing.whenIdle();
+  }
+
+  /**
+   * Indexes one source path group and publishes the resulting records.
+   *
+   * A single task serves every registry that shares the source file: the tree
+   * is built once and written to all of them inside one transaction.
+   *
+   * @param sourcePath - Absolute path of the local source file.
+   * @param registries - Registries that share the source file.
+   * @param spaceTopicMap - Map from space IDs to their topic hashes.
+   */
+  private async reconcileSourcePath(
+    sourcePath: string,
+    registries: FileRegistryRecord[],
+    spaceTopicMap: Map<number, string>,
+  ): Promise<void> {
+    // a change event during startup must not start a second pass for this path
+    if (!this.beginIndexing(sourcePath)) return;
+
+    try {
+      const result = await this.indexing.run({
+        filePath: sourcePath,
+        expectedMetaHash: registries[0].metaHash,
+        priority: 'reconcile',
+        onProgress: this.createProgressListener(sourcePath),
+      });
+
+      if (result.status === 'missing') {
+        // delete registry source file not longer exists
+        await deleteFileRecords(
+          this.db,
+          registries.map((registry) => registry.id),
+        );
+
+        // detach source path from watcher
+        this.fileWatcher.remove(sourcePath);
+        return;
+      }
+
+      if (result.status === 'cancelled') {
+        // a watcher event arrived mid-read; the change path owns it now
+        this.scheduleCooldown(sourcePath, 'cancelled');
+        return;
+      }
+
+      if (result.status === 'retry') {
+        // the file changed while it was being read; re-queue under cooldown
+        // instead of publishing a torn snapshot.
+        this.scheduleCooldown(sourcePath, 'retry');
+        return;
+      }
+
+      if (result.status === 'unchanged') {
+        // re-advertise the existing root hash so peers that missed the original
+        // event learn about the file again after a restart.
+        await this.publishRegistries(
+          registries,
+          registries[0].rootHash,
+          spaceTopicMap,
+        );
+        return;
+      }
+
+      await updateFileTreeRecords(this.db, {
+        registryIds: registries.map((registry) => registry.id),
+        metaHash: result.metaHash,
+        tree: result.tree,
+        batchSize: this.indexingConfig.dbBatchSize,
+      });
+
+      await this.publishRegistries(
+        registries,
+        result.tree.rootHash,
+        spaceTopicMap,
+      );
+    } catch (error) {
+      logger.warn({ sourcePath, error }, 'generating new tree failed');
+    } finally {
+      this.progressTrackers.delete(sourcePath);
+      this.endIndexing(sourcePath);
+    }
+  }
+
+  /**
+   * Signs and advertises every registry in a group with the given root hash.
+   *
+   * @param registries - Registries to publish.
+   * @param rootHash - Root hash advertised for the group.
+   * @param spaceTopicMap - Map from space IDs to their topic hashes.
+   */
+  private async publishRegistries(
+    registries: FileRegistryRecord[],
+    rootHash: string,
+    spaceTopicMap: Map<number, string>,
+  ): Promise<void> {
+    const { publicKey, secretKey } = this.credentials;
+
+    for (const registry of registries) {
+      const spaceTopicHash = spaceTopicMap.get(registry.spaceId);
+
+      if (!spaceTopicHash) continue;
+
+      const record = await this.createSignedEvent({
+        topic: spaceTopicHash,
+        path: posixPathJoin(registry.spacePath, registry.spaceFilename),
+        publicKey,
+        secretKey,
+        timestamp: now(),
+        rootHash,
+      });
+
+      // add the record to the local file list
+      this.spaceFileListManager.add(record);
+      // advertise the registry to the space
+      this.fileEventBroadcaster.add(EVENTS.SpaceFileEventOptions.ADD, record);
+    }
+  }
+
+  /**
+   * Builds a progress callback that lazily creates the tracker on the first
+   * leaf, so files that turn out unchanged never allocate one.
+   *
+   * @param filePath - Absolute path of the local source file.
+   * @returns Callback that records a leaf against the file's tracker.
+   */
+  private createProgressListener(
+    filePath: string,
+  ): (completed: number, total: number) => void {
+    return (_completed: number, total: number) => {
+      let tracker = this.progressTrackers.get(filePath);
+
+      if (!tracker) {
+        tracker = new ProgressTracker({ total });
+        this.progressTrackers.set(filePath, tracker);
+      }
+
+      tracker.record('local');
+    };
   }
 
   /**
    * Add a new file registry for a local file.
-   * @param params
+   *
+   * @param params - File registration input.
    * @param params.spaceId - ID of the space
    * @param params.spacePath - Path within the space (directory)
    * @param params.spaceFilename - Filename within the space
@@ -488,6 +638,7 @@ export class LocalFileRegistry {
    * @param params.onIndexingStart - optional callback once the file-indexing has begun.
    * @param params.onCompletion - optional callback once the file indexing has been complete locally.
    * @param params.onError - optional callback once an error has been thrown.
+   * @returns The new registry ID, or `undefined` when indexing failed.
    */
   async add(params: AddLocalFileParams) {
     const {
@@ -500,17 +651,19 @@ export class LocalFileRegistry {
       onError,
     } = params;
 
+    const source = path.resolve(fileSourcePath);
+
     try {
-      const exists = await fileExists(fileSourcePath);
+      const exists = await fileExists(source);
       if (!exists) {
-        throw new Error(`File does not exists: ${fileSourcePath}`);
+        throw new Error(`File does not exists: ${source}`);
       }
 
       const existingRecords = await queryFileRegistryRecords(this.db, {
         spaceId: spaceId,
         spacePath: spacePath,
         spaceFilename: spaceFilename,
-        fileSourcePath: fileSourcePath,
+        fileSourcePath: source,
       });
 
       if (existingRecords.length > 0) {
@@ -522,48 +675,52 @@ export class LocalFileRegistry {
         throw new Error(`Space not found with id: ${spaceId}`);
       }
 
-      const size = await getFileSize(fileSourcePath);
+      const size = await getFileSize(source);
       const leafCount = getLeafCount(size, DEFAULT_CHUNK_SIZE);
       const tracker = new ProgressTracker({ total: leafCount });
 
-      this.progressTrackers.set(fileSourcePath, tracker);
+      this.progressTrackers.set(source, tracker);
 
       let registryId: number;
       let rootHash: string;
       try {
         onIndexingStart?.(tracker);
 
-        const { metaHash, tree } = await this.withFileHandler(
-          fileSourcePath,
-          async (handler) => {
-            const metaHash = await getFileMetaHash(handler);
-            const tree = await this.generateTreeFromHandler(
-              handler,
-              size,
-              () => {
-                tracker.record('local');
-              },
-            );
-
-            return { metaHash, tree };
+        const result = await this.indexing.run({
+          filePath: source,
+          expectedMetaHash: null,
+          priority: 'add',
+          onProgress: () => {
+            tracker.record('local');
           },
-        );
+        });
 
-        const result = await generateFileTreeRecord(this.db, {
-          fileSourcePath: fileSourcePath,
+        if (result.status === 'missing') {
+          throw new Error(`File does not exists: ${source}`);
+        }
+
+        if (result.status !== 'indexed') {
+          throw new Error(
+            `File could not be indexed: ${source} (${result.status})`,
+          );
+        }
+
+        const created = await generateFileTreeRecord(this.db, {
+          fileSourcePath: source,
           spacePath: spacePath,
           spaceFilename: spaceFilename,
           spaceId: spaceId,
-          tree: tree,
-          metaHash: metaHash,
+          tree: result.tree,
+          metaHash: result.metaHash,
+          leafCount: result.leafCount,
         });
 
-        registryId = result.registryId;
-        rootHash = result.rootHash;
+        registryId = created.registryId;
+        rootHash = created.rootHash;
 
-        this.fileWatcher.add(fileSourcePath);
+        this.fileWatcher.add(source);
       } finally {
-        this.progressTrackers.delete(fileSourcePath);
+        this.progressTrackers.delete(source);
       }
 
       const { publicKey, secretKey } = this.credentials;
@@ -593,7 +750,8 @@ export class LocalFileRegistry {
 
   /**
    * Delete a registry and remove associated resources.
-   * @param params
+   *
+   * @param params - Delete input.
    * @param params.registryId - ID of the registry to delete
    */
   async delete(params: DeleteLocalFileParams) {
@@ -645,14 +803,21 @@ export class LocalFileRegistry {
       await Promise.allSettled([...this.pendingWatcherOperations]);
     }
 
-    for (const [filePath, entry] of this.backoffStates.entries()) {
-      clearTimeout(entry.timeout);
-    }
-
-    this.backoffStates.clear();
+    this.cooldowns.stop();
     this.pendingAfterIndex.clear();
     this.indexingInProgress.clear();
     this.progressTrackers.clear();
+
+    // reject queued work first so the startup pass can settle quickly, then
+    // wait for it before the session database is closed.
+    await this.indexing.stop({ timeoutMs: 5000 });
+
+    if (this.initCompletion) {
+      await this.initCompletion;
+    }
+
+    this.initTasks = [];
+    this.initCompletion = null;
   }
 
   async onChangeEvent(filePath: string) {
@@ -676,9 +841,14 @@ export class LocalFileRegistry {
       filePath,
       async (handler) => await getFileMetaHash(handler),
     );
+
     if (currentMetaHash === registeries[0].metaHash) return;
 
     this.emitter.emit(EVENTS.LocalFileChange, filePath);
+
+    // stop an in-flight read of the previous content before rescheduling; the
+    // pool reports `cancelled` and the change path owns the path from here
+    this.indexing.cancel(filePath);
     this.scheduleFileIndexing(filePath);
 
     for (const registry of registeries) {
@@ -712,11 +882,9 @@ export class LocalFileRegistry {
   }
 
   async onDeleteEvent(filePath: string) {
-    const schedule = this.backoffStates.get(filePath);
-    if (schedule) {
-      clearTimeout(schedule.timeout);
-      this.backoffStates.delete(filePath);
-    }
+    // cancel the in-flight read and drop any scheduled re-index for this path
+    this.indexing.cancel(filePath);
+    this.cooldowns.clear(filePath);
 
     const exists = await fileExists(filePath);
     if (exists) return; // avoid deletion if the file still exists; rare condition.
@@ -768,58 +936,173 @@ export class LocalFileRegistry {
   }
 
   /**
-   * Schedule and re-schedules the indexing task for a file-change.
+   * Schedules a re-index for a changed file.
+   *
+   * The delay escalates while changes keep arriving inside
+   * `files.localChangeBackoff.resetAfterMs`. If a pass is already running for
+   * the path, the work is deferred until that pass settles instead of racing it.
+   *
+   * @param filePath - Absolute path of the local file.
    */
-  scheduleFileIndexing(filePath: string) {
-    const inProcess = this.indexingInProgress.get(filePath);
-    if (inProcess) {
-      this.pendingAfterIndex.set(filePath, true);
+  scheduleFileIndexing(filePath: string): void {
+    this.scheduleCooldown(filePath, 'change');
+  }
+
+  /**
+   * Current cooldown state for one path, if it has been triggered.
+   * @param filePath - Absolute path of the local file.
+   * @returns The cooldown state, or `undefined` when no entry exists.
+   */
+  getCooldownState(filePath: string): CooldownState | undefined {
+    return this.cooldowns.get(filePath);
+  }
+
+  /**
+   * Local indexing state of a source file.
+   *
+   * A read of the file's bytes must not be served while this is anything other
+   * than `idle`: the tree in the database describes the previous content, so a
+   * stream started now would ship bytes that do not match the advertised root
+   * hash.
+   *
+   * Note that startup reconciliation only reports `indexing` once a file has
+   * been dispatched to the pool, not while it still waits in the queue, so a
+   * boot pass does not make every file unservable.
+   *
+   * @param filePath - Absolute path of the local file.
+   * @returns The current indexing state of the file.
+   */
+  getFileIndexingState(filePath: string): LocalFileIndexingState {
+    if (this.indexing.isIndexing(filePath)) return 'indexing';
+
+    const status = this.cooldowns.get(filePath)?.status;
+
+    if (status === 'scheduled' || status === 'indexing') return 'pending';
+    if (status === 'deferred') return 'deferred';
+
+    return 'idle';
+  }
+
+  /**
+   * Whether the file has indexing work pending or in flight.
+   * @param filePath - Absolute path of the local file.
+   * @returns `true` when the file is not idle.
+   */
+  isFileIndexing(filePath: string): boolean {
+    return this.getFileIndexingState(filePath) !== 'idle';
+  }
+
+  /**
+   * Cooldown state for specific paths only.
+   *
+   * Deliberately path-scoped: the table holds changed files, never the whole
+   * registry, so callers cannot accidentally enumerate every file record.
+   *
+   * @param filePaths - Absolute paths of the local files to report.
+   * @returns Cooldown states for the requested paths.
+   */
+  getCooldownStates(filePaths: string[]): CooldownState[] {
+    return this.cooldowns.getMany(filePaths);
+  }
+
+  /**
+   * Cooldown state of every file that received an event, optionally filtered
+   * by status. Bounded by changed files, not by registry size.
+   *
+   * @param [filter]
+   * @param [filter.status] - Only report entries in these states.
+   * @returns Cooldown states matching the filter.
+   */
+  listCooldownStates(filter: { status?: CooldownStatus[] } = {}): CooldownState[] {
+    const states = this.cooldowns.all();
+
+    if (!filter.status || filter.status.length === 0) return states;
+
+    const allowed = new Set(filter.status);
+    return states.filter((state) => allowed.has(state.status));
+  }
+
+  /**
+   * Marks a path as being indexed.
+   *
+   * @param filePath - Absolute path of the local file.
+   * @returns `false` when a pass is already running, in which case the caller
+   * must not start another one; the change is remembered for a follow-up.
+   */
+  private beginIndexing(filePath: string): boolean {
+    if (this.indexingInProgress.get(filePath)) {
+      this.deferIndexing(filePath, 'change');
+      return false;
+    }
+
+    this.indexingInProgress.set(filePath, true);
+    this.cooldowns.markIndexing(filePath);
+
+    return true;
+  }
+
+  /**
+   * Clears the in-flight flag and schedules the deferred follow-up, if any.
+   *
+   * @param filePath - Absolute path of the local file.
+   */
+  private endIndexing(filePath: string): void {
+    this.indexingInProgress.delete(filePath);
+
+    const pending = this.pendingAfterIndex.get(filePath);
+
+    if (!pending) return;
+
+    this.pendingAfterIndex.delete(filePath);
+    this.scheduleCooldown(filePath, pending);
+  }
+
+  /**
+   * Records a pending follow-up for a path that is currently indexing.
+   * A real change event wins over a retry/cancel reason.
+   *
+   * @param filePath - Absolute path of the local file.
+   * @param reason - Reason that triggered the follow-up.
+   */
+  private deferIndexing(filePath: string, reason: CooldownReason): void {
+    if (this.pendingAfterIndex.get(filePath) === 'change') return;
+
+    this.pendingAfterIndex.set(filePath, reason);
+  }
+
+  /**
+   * Applies the session cooldown config, escalates and arms the timer.
+   *
+   * @param filePath - Absolute path of the local file.
+   * @param reason - Reason that triggered the cooldown.
+   */
+  private scheduleCooldown(filePath: string, reason: CooldownReason): void {
+    if (this.indexingInProgress.get(filePath)) {
+      this.deferIndexing(filePath, reason);
       return;
     }
 
-    const existing = this.backoffStates.get(filePath);
-    let scheduleDelay = 0;
+    this.cooldowns.configure(this.backoffConfig);
 
-    if (existing) {
-      clearTimeout(existing.timeout);
-      scheduleDelay = existing.delay + this.backoffConfig.backoffIncrement;
+    if (reason === 'retry') {
+      this.cooldowns.noteRetry(filePath);
+    } else if (reason === 'cancelled') {
+      this.cooldowns.noteCancelled(filePath);
     } else {
-      scheduleDelay = this.backoffConfig.baseDelay;
+      this.cooldowns.noteChange(filePath);
     }
 
-    const updatedSchduleDelay = Math.min(
-      scheduleDelay,
-      this.backoffConfig.maxDelay,
-    );
-
-    const timeout = setTimeout(
-      () => this.processFileIndex(filePath),
-      updatedSchduleDelay,
-    );
-
-    this.backoffStates.set(filePath, { timeout, delay: updatedSchduleDelay });
+    this.cooldowns.schedule(filePath, () => this.processFileIndex(filePath));
   }
 
   /**
    * Compute new Merkle tree and update registeries, creates new file-events and broadcasts to the network.
-   * @param filePath
+   * @param filePath - Absolute path of the local file to index.
    */
   async processFileIndex(filePath: string) {
-    const inProcess = this.indexingInProgress.get(filePath);
-    if (inProcess) {
-      this.pendingAfterIndex.set(filePath, true);
-      return;
-    }
-
-    this.indexingInProgress.set(filePath, true);
-    this.backoffStates.delete(filePath);
+    if (!this.beginIndexing(filePath)) return;
 
     try {
-      const exists = await fileExists(filePath);
-      if (!exists) return;
-
-      const { publicKey, secretKey } = this.credentials;
-
       const registeries = await queryFileRegistryRecords(this.db, {
         fileSourcePath: filePath,
       });
@@ -831,56 +1114,42 @@ export class LocalFileRegistry {
       );
       if (downloadRecord) return;
 
-      let currentMetaHash: string;
-      let tree: MerkleTree | null;
+      const result = await this.indexing.run({
+        filePath: filePath,
+        expectedMetaHash: registeries[0].metaHash,
+        priority: 'change',
+        onProgress: this.createProgressListener(filePath),
+      });
 
-      try {
-        const result = await this.withFileHandler(filePath, async (handler) => {
-          const metaHash = await getFileMetaHash(handler);
-          if (metaHash === registeries[0].metaHash) {
-            return { metaHash, tree: null };
-          }
-
-          const size = await getFileSize(filePath);
-          const leafCount = getLeafCount(size, DEFAULT_CHUNK_SIZE);
-          const tracker = new ProgressTracker({ total: leafCount });
-
-          this.progressTrackers.set(filePath, tracker);
-
-          try {
-            const tree = await this.generateTreeFromHandler(
-              handler,
-              size,
-              () => {
-                tracker.record('local');
-              },
-            );
-
-            return { metaHash, tree };
-          } finally {
-            this.progressTrackers.delete(filePath);
-          }
-        });
-
-        currentMetaHash = result.metaHash;
-        tree = result.tree;
-      } catch (error) {
-        logger.error(
-          { filePath, error },
-          'Generating Merkle tree failed during scheduled indexing',
-        );
+      if (result.status === 'missing') {
+        // the file vanished between the watcher event and indexing
+        await this.onDeleteEvent(filePath);
         return;
       }
 
-      if (!tree) return;
+      if (result.status === 'cancelled') {
+        // a newer change event stopped the read; re-queue under cooldown
+        this.scheduleCooldown(filePath, 'cancelled');
+        return;
+      }
+
+      if (result.status === 'retry') {
+        this.scheduleCooldown(filePath, 'retry');
+        return;
+      }
+
+      if (result.status === 'unchanged') return;
+
+      await updateFileTreeRecords(this.db, {
+        registryIds: registeries.map((registry) => registry.id),
+        metaHash: result.metaHash,
+        tree: result.tree,
+        batchSize: this.indexingConfig.dbBatchSize,
+      });
+
+      const { publicKey, secretKey } = this.credentials;
 
       for (const registry of registeries) {
-        await updateFileTreeRecord(this.db, {
-          registryId: registry.id,
-          metaHash: currentMetaHash,
-          tree: tree,
-        });
-
         const space = await getSpace(this.db, registry.spaceId);
 
         if (space) {
@@ -896,7 +1165,7 @@ export class LocalFileRegistry {
             publicKey,
             secretKey,
             timestamp: now(),
-            rootHash: tree.rootHash,
+            rootHash: result.tree.rootHash,
           });
 
           // remove the old record and re-add with new rootHash into local file list
@@ -913,13 +1182,9 @@ export class LocalFileRegistry {
     } catch (error) {
       logger.error({ filePath, error }, 'Indexing local file registry failed');
     } finally {
-      this.indexingInProgress.delete(filePath);
-
-      const pending = this.pendingAfterIndex.get(filePath);
-      if (pending) {
-        this.pendingAfterIndex.delete(filePath);
-        this.scheduleFileIndexing(filePath);
-      }
+      this.progressTrackers.delete(filePath);
+      this.cooldowns.markSettled(filePath);
+      this.endIndexing(filePath);
     }
   }
 }

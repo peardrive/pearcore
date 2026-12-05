@@ -36,7 +36,7 @@ import {
 import {
   createFileIndexRecord,
   generateFileTreeRecord,
-} from '../../../src/utils/files.utils.js';
+} from '../../../src/utils/files/index.js';
 import path from 'path';
 import type { Database } from '../../../src/types/database.js';
 import type { SignedSpace } from '../../../src/utils/space.utils.js';

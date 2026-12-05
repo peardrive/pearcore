@@ -1,6 +1,6 @@
 import path from 'path';
 import type { SpaceInstance } from '../../space.service.js';
-import { getFileRegistryRecord } from '../../../utils/files.utils.js';
+import { getFileRegistryRecord } from '../../../utils/files/index.js';
 import type { ProgressTracker } from '../../../managers/files/components/progress.js';
 
 export class GenericFileEntry {
@@ -12,7 +12,9 @@ export class GenericFileEntry {
   _sessionManager;
 
   /**
-   * @param params
+   * Creates a file entry for a virtual space path.
+   *
+   * @param params - Entry parameters.
    * @param params.path - virtual space file path
    * @param params.spaceInstance - Associated space for the file hierarchy
    * @param params.spaceFileListManager - the file-list manager instance
@@ -50,7 +52,8 @@ export class GenericFileEntry {
 
   /**
    * Get current list of providers for a given space file variant.
-   * @param rootHash
+   *
+   * @param rootHash - Root hash of the variant.
    * @returns - list of provider publicKeys.
    */
   getProvidersForVariant(rootHash: string) {
@@ -100,13 +103,15 @@ export class LocalFileEntry extends GenericFileEntry {
   #onErrorCallback: ((error: unknown) => void) | undefined;
 
   /**
-   * @param params
+   * Creates a local file entry.
+   *
+   * @param params - Entry parameters.
    * @param params.path - virtual space file path
    * @param [params.registryId] - Local file registry ID.
    * @param params.spaceInstance - Associated space for the file hierarchy
    * @param params.spaceFileListManager - the file-list manager instance
    * @param params.spaceFileManager - the file manager instance
-   * @param params.sessionManager
+   * @param params.sessionManager - session manager instance
    * @param params.fileSourcePath - absolute local file path backing this entry
    * @param params.rootHash - The root hash of the local file registry.
    */
@@ -212,7 +217,8 @@ export class LocalFileEntry extends GenericFileEntry {
 
   /**
    * Set indexing event emitter for the entry.
-   * @param tracker
+   *
+   * @param tracker - Progress tracker to observe.
    */
   setIndexingTracker(tracker: ProgressTracker) {
     this.#tracker = tracker;
@@ -223,7 +229,8 @@ export class LocalFileEntry extends GenericFileEntry {
 
   /**
    * Listen to local file indexing event.
-   * @param callback
+   *
+   * @param callback - Called with each progress update.
    */
   onIndexing(callback: (result: any) => void) {
     this.#onIndexingCallback = callback;
@@ -246,8 +253,9 @@ export class LocalFileEntry extends GenericFileEntry {
   }
 
   /**
-   * Listen to local file indexing completion event
-   * @param callback
+   * Listen to local file indexing completion event.
+   *
+   * @param callback - Called once indexing completes.
    */
   onComplete(callback: () => void) {
     if (this.#settled) {
@@ -259,8 +267,9 @@ export class LocalFileEntry extends GenericFileEntry {
   }
 
   /**
+   * Records an indexing failure for this entry.
    *
-   * @param error
+   * @param error - Indexing failure.
    */
   triggerError(error: unknown) {
     this.#onErrorCallback?.(error);
@@ -269,7 +278,8 @@ export class LocalFileEntry extends GenericFileEntry {
 
   /**
    * Listen to this entry's indexing failure. Fires immediately if it already failed.
-   * @param callback
+   *
+   * @param callback - Called with the failure.
    */
   onError(callback: (result: any) => void) {
     if (this.#error) {

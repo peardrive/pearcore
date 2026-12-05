@@ -1,9 +1,15 @@
 import { createSpaceFileRecordSignature } from '../../src/utils/protocol.utils.js';
+import type {
+  SignedSpaceFileRecord,
+  SpaceFileRecordPayload,
+} from '../../src/utils/protocol.utils.js';
 
-export const createSignedEvent = async (event: any) => {
+export const createSignedEvent = async (
+  event: SpaceFileRecordPayload,
+): Promise<SignedSpaceFileRecord> => {
+  const { topic, path, publicKey, timestamp, rootHash } = event;
   const signature = await createSpaceFileRecordSignature(event);
-  const signedEvent = { ...event, signature };
-  return signedEvent;
+  return { topic, path, publicKey, timestamp, rootHash, signature };
 };
 
 export const waitForEvent = (
