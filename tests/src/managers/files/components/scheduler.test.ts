@@ -40,7 +40,7 @@ describe('LeafDeliveryScheduler', () => {
       sessionManager: core.managers.session,
       spaceFileListManager: core.managers.spaceFileList,
       fileEventBroadcaster: fileEventBroadcaster,
-      fileCache: core.managers.spaceFiles.fileCache,
+      pipelines: core.managers.spaceFiles.pipelines,
       fileWatcher: core.managers.spaceFiles.fileWatcher,
     });
 

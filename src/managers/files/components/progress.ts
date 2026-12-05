@@ -16,9 +16,10 @@ export class ProgressTracker extends EventEmitter {
   private completed: number;
   private total: number | undefined;
   /**
+   * Creates a progress tracker.
    *
-   * @param params
-   * @param [params.total]
+   * @param params - Initialization values.
+   * @param [params.total] - Total number of countable units.
    */
   constructor({ total }: { total?: number } = {}) {
     super();
@@ -51,8 +52,9 @@ export class ProgressTracker extends EventEmitter {
   }
 
   /**
-   * Get snapshot of the current state of the tracker
-   * Returns the current progress percentage and contribution breakdown.
+   * Get snapshot of the current state of the tracker.
+   *
+   * @returns The current progress percentage and contribution breakdown.
    */
   snapshot(): {
     percent: number | null;

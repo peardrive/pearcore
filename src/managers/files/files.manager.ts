@@ -1,13 +1,14 @@
 import { createChild } from '../../logger.js';
-import { listDownloadRecords } from '../../utils/files.utils.js';
+import { listDownloadRecords } from '../../utils/files/index.js';
 import { parseFilePath } from '../../utils/parsers.utils.js';
 import { hex, randomNonce } from '../../utils/crypto.utils.js';
 import { FileEventBroadcaster } from './components/events.js';
 import { LocalFileRegistry } from './components/registry.js';
 import { SpaceDownloadTask } from './components/download.js';
-import { FileHandlerCache } from './components/cache.js';
+import { FilePipelineManager } from './components/pipelines.js';
 import { FileContentDeliveryManager } from './components/delivery.js';
 import { LocalFileWatcher } from './components/watcher.js';
+import type { CooldownStatus } from './components/indexing/index.js';
 
 const logger = createChild('FileManager');
 const entries = (value: any): Array<[string, any]> => Object.entries(value);
@@ -23,7 +24,8 @@ export class SpaceFileListManager {
 
   /**
    * Get space's file list using space topic hash
-   * @param topic
+   * @param topic - Space topic hash.
+   * @returns The space file list, or an empty object when unknown.
    */
   get(topic: string): any {
     return this.spaceFileMap[topic] || {};
@@ -36,6 +38,7 @@ export class SpaceFileListManager {
   /**
    * Convert the list structure for into a stack (flat array).
    * @param spaceFiles - Space file list.
+   * @returns Flat array of file entries.
    */
   convertListToStack(spaceFiles: any): any[] {
     const stack: any[] = [];
@@ -57,6 +60,7 @@ export class SpaceFileListManager {
   /**
    * Convert a stack (flat array) into a list structure for a given topic.
    * @param stack - File entries to convert.
+   * @returns File list keyed by path and root hash.
    */
   convertStackToList(stack: any[]): any {
     const fileList: any = {};
@@ -87,6 +91,7 @@ export class SpaceFileListManager {
    *
    * @param topic - Space topic hash.
    * @param filter - Predicate applied to each record.
+   * @returns Filtered copy of the space file list.
    */
   query(topic: string, filter: (record: any) => boolean): any {
     const spaceFiles = this.spaceFileMap[topic];
@@ -130,7 +135,7 @@ export class SpaceFileListManager {
 
   /**
    * Add a new file registry to the space.
-   * @param context
+   * @param context - The record to add.
    * @param context.topic - Space topic hash
    * @param context.path - Space file path
    * @param context.rootHash - File's merkle tree root hash
@@ -195,11 +200,12 @@ export class SpaceFileListManager {
   }
 
   /**
-   * Remove publicKey as a provider for file path
-   * @param context
-   * @param context.topic - Space topic hash
-   * @param context.path - Space file path
-   * @param context.publicKey - Peer publicKey
+   * Remove publicKey as a provider for file path.
+   *
+   * @param context - Removal context.
+   * @param context.topic - Space topic hash.
+   * @param context.path - Space file path.
+   * @param context.publicKey - Peer publicKey.
    */
   remove(context: any) {
     const { topic, path, publicKey } = context;
@@ -235,9 +241,10 @@ export class SpaceFileListManager {
 
   /**
    * Merge external space file list with the internal record.
-   * @param context
+   *
+   * @param context - Merge context.
    * @param context.topic - Space topic hash.
-   * @param context.fileList - External space file list for merge
+   * @param context.fileList - External space file list for merge.
    */
   merge(context: any) {
     const { topic, fileList } = context;
@@ -329,14 +336,18 @@ export class SpaceFileManager {
     this.muxManager = managers.muxManager;
     this.spaceFileListManager = managers.spaceFileListManager;
 
-    this.fileCache = new FileHandlerCache();
+    this.pipelines = new FilePipelineManager();
     this.fileWatcher = new LocalFileWatcher();
 
     this.deliveryManager = new FileContentDeliveryManager({
       sessionManager: this.sessionManager,
       muxManager: this.muxManager,
-      fileCache: this.fileCache,
+      pipelines: this.pipelines,
       fileWatcher: this.fileWatcher,
+      // delivery refuses files that are being rewritten or re-indexed; the
+      // registry is constructed after the delivery manager, so resolve lazily
+      isFileBusy: (filePath: string) =>
+        this.localFileRegistry?.isFileIndexing(filePath) ?? false,
     });
 
     this.fileEventBroadcaster = new FileEventBroadcaster(this.emitter, {
@@ -349,7 +360,7 @@ export class SpaceFileManager {
       sessionManager: this.sessionManager,
       spaceFileListManager: this.spaceFileListManager,
       fileEventBroadcaster: this.fileEventBroadcaster,
-      fileCache: this.fileCache,
+      pipelines: this.pipelines,
       fileWatcher: this.fileWatcher,
     });
 
@@ -379,7 +390,7 @@ export class SpaceFileManager {
       socketManager: this.socketManager,
       connectionManager: this.connectionManager,
       fileEventBroadcaster: this.fileEventBroadcaster,
-      fileCache: this.fileCache,
+      pipelines: this.pipelines,
     });
 
     return task;
@@ -387,7 +398,8 @@ export class SpaceFileManager {
 
   /**
    * Get SpaceDownloadTask instance using key.
-   * @param key
+   *
+   * @param key - Download task key.
    */
   getDownloadTask(key: string) {
     return this.downloadTasks.get(key);
@@ -438,11 +450,12 @@ export class SpaceFileManager {
 
   /**
    * Add new file to local file registry.
-   * @param space
-   * @param space.id
-   * @param spaceFilePath
-   * @param fileSourcePath
-   * @param options
+   *
+   * @param space - Space record the file belongs to.
+   * @param space.id - ID of the space.
+   * @param spaceFilePath - Virtual path within the space.
+   * @param fileSourcePath - Absolute local path of the source file.
+   * @param options - Indexing callbacks.
    * @param options.onIndexingStart - optional callback to trigger when the indexing starts
    * @param options.onComplete - optional callback to trigger when the indexing completed locally.
    */
@@ -507,17 +520,65 @@ export class SpaceFileManager {
 
   /**
    * Get progress tracker for local file indexing process.
-   * @param filePath
+   *
+   * @param filePath - Absolute path of the local file.
    */
   getIndexingProgress(filePath: string) {
     return this.localFileRegistry.getProgressTracker(filePath);
   }
 
   /**
-   * Handles icomming stream data from connections and routes them to download tasks.
-   * @param socket
-   * @param data
-   * @param info
+   * Cooldown state for one local file, if it has been triggered.
+   *
+   * Only files that received a change event are tracked, so this never reads
+   * the registry.
+   * @param filePath - Absolute path of the local file.
+   */
+  getIndexingCooldown(filePath: string) {
+    return this.localFileRegistry.getCooldownState(filePath);
+  }
+
+  /**
+   * Local indexing state of a file: `idle`, `indexing`, `pending` or
+   * `deferred`. Delivery refuses to serve anything other than `idle`.
+   * @param filePath - Absolute path of the local file.
+   */
+  getFileIndexingState(filePath: string) {
+    return this.localFileRegistry.getFileIndexingState(filePath);
+  }
+
+  /**
+   * Cooldown state for specific local files.
+   * @param filePaths - Absolute paths of the local files to report.
+   */
+  getIndexingCooldowns(filePaths: string[]) {
+    return this.localFileRegistry.getCooldownStates(filePaths);
+  }
+
+  /**
+   * Cooldown state of every triggered file, optionally filtered by status.
+   * Bounded by changed files, not by the number of registry records.
+   * @param [filter]
+   */
+  listIndexingCooldowns(filter: { status?: CooldownStatus[] } = {}) {
+    return this.localFileRegistry.listCooldownStates(filter);
+  }
+
+  /**
+   * Resolves once the startup indexing pass and every queued indexing task
+   * have finished. `init()` starts that work in the background, so hosts that
+   * need a fully reconciled view (or tests) can await this.
+   */
+  async whenIndexed() {
+    await this.localFileRegistry.whenIdle();
+  }
+
+  /**
+   * Handles incoming stream data from connections and routes them to download tasks.
+   *
+   * @param socket - Socket that received the data.
+   * @param data - Framed stream data.
+   * @param info - Stream metadata.
    */
   async handleIncomingStream(socket: any, data: Buffer, info: any) {
     const keyLength = 12; // 12 bytes
@@ -547,6 +608,6 @@ export class SpaceFileManager {
 
     await this.deliveryManager.stop();
     await this.fileWatcher.close();
-    await this.fileCache.stop();
+    await this.pipelines.stop();
   }
 }

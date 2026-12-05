@@ -1,5 +1,5 @@
 import path from 'path';
-import { describe, beforeEach, afterEach, it, expect } from 'vitest';
+import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
 import {
   cleanup,
   generateRandomFile,
@@ -71,7 +71,7 @@ describe('FileContentDeliveryManager', () => {
 
     expect(deliveryManager.fileTasks.has(testFilePath)).toBe(false);
     expect(deliveryManager.deliveryTasksByKey.has(key)).toBe(false);
-    expect(fileManager.fileCache.has(testFilePath)).toBe(false);
+    expect(fileManager.pipelines.has(testFilePath)).toBe(false);
   });
 
   it('should abort a task by key', async () => {
@@ -98,7 +98,7 @@ describe('FileContentDeliveryManager', () => {
 
     expect(deliveryManager.fileTasks.has(testFilePath)).toBe(false);
     expect(deliveryManager.deliveryTasksByKey.has(key)).toBe(false);
-    expect(fileManager.fileCache.has(testFilePath)).toBe(false);
+    expect(fileManager.pipelines.has(testFilePath)).toBe(false);
 
     const calls = mockSocket.write.mock.calls;
     expect(calls.length).not.toBe(startLeaf + endLeaf + 1);
@@ -129,8 +129,7 @@ describe('FileContentDeliveryManager', () => {
     await fileManager.waitForDeliveryTask(key);
   });
 
-  it('should abort all tasks for a file path on LocalFileChange event', async () => {
-    const key1 = hex(randomNonce());
+  it('should abort all tasks for a file path on LocalFileChange event', async () => {    const key1 = hex(randomNonce());
     const key2 = hex(randomNonce());
     const startLeaf = 0;
     const endLeaf = 50;
@@ -172,6 +171,61 @@ describe('FileContentDeliveryManager', () => {
     expect(deliveryManager.fileTasks.has(testFilePath)).toBe(false);
     expect(deliveryManager.deliveryTasksByKey.has(key1)).toBe(false);
     expect(deliveryManager.deliveryTasksByKey.has(key2)).toBe(false);
-    expect(fileManager.fileCache.has(testFilePath)).toBe(false);
+    expect(fileManager.pipelines.has(testFilePath)).toBe(false);
+  });
+
+  describe('indexing gate', () => {
+    it('rejects a request while the file is being indexed', async () => {
+      const key = hex(randomNonce());
+      const busySpy = vi
+        .spyOn(fileManager.localFileRegistry, 'isFileIndexing')
+        .mockReturnValue(true);
+
+      const result = await fileManager.createDeliveryTask({
+        socket: mockSocket,
+        key,
+        filePath: testFilePath,
+        startLeaf: 0,
+        endLeaf: 2,
+      });
+
+      expect(result.succeed).toBe(false);
+      expect(result.reason).toMatch(/being indexed/i);
+
+      // nothing is registered and no byte is written
+      expect(deliveryManager.fileTasks.has(testFilePath)).toBe(false);
+      expect(deliveryManager.deliveryTasksByKey.has(key)).toBe(false);
+      expect(fileManager.pipelines.has(testFilePath)).toBe(false);
+      expect(mockSocket.write).not.toHaveBeenCalled();
+
+      busySpy.mockRestore();
+    });
+
+    it('rejects when the file becomes busy while the handler is opening', async () => {
+      const key = hex(randomNonce());
+      const busySpy = vi
+        .spyOn(fileManager.localFileRegistry, 'isFileIndexing')
+        .mockReturnValueOnce(false)
+        .mockReturnValueOnce(true);
+
+      const result = await fileManager.createDeliveryTask({
+        socket: mockSocket,
+        key,
+        filePath: testFilePath,
+        startLeaf: 0,
+        endLeaf: 2,
+      });
+
+      expect(result.succeed).toBe(false);
+      expect(result.reason).toMatch(/being indexed/i);
+
+      // the handler acquired for the attempt is released again
+      expect(fileManager.pipelines.has(testFilePath)).toBe(false);
+      expect(deliveryManager.fileTasks.has(testFilePath)).toBe(false);
+      expect(deliveryManager.deliveryTasksByKey.has(key)).toBe(false);
+      expect(mockSocket.write).not.toHaveBeenCalled();
+
+      busySpy.mockRestore();
+    });
   });
 });
