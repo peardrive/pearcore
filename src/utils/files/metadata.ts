@@ -2,17 +2,14 @@ import os from 'os';
 import path from 'path';
 import type { Stats } from 'node:fs';
 import type fs from 'fs/promises';
-import { canonicalStringify, hash, hex } from '../crypto.utils.js';
-import { closeFile, readFile } from '../system.utils.js';
-import { isDefined, isString } from '../general.utils.js';
-import { accountDriveDir } from '../accounts.utils.js';
-import { parseFilePath } from '../parsers.utils.js';
+import { canonicalStringify, hash, hex } from '@/utils/crypto.js';
+import type { ValidationResult } from '@/utils/validation.js';
+import { closeFile, readFile } from '@/utils/system.js';
+import { isDefined, isString } from '@/utils/general.js';
+import { accountDriveDir } from '@/utils/accounts.js';
+import { parseFilePath } from '@/utils/parsers.js';
 
-/** Result of validating a space file path. */
-export interface FileValidationResult {
-  isValid: boolean;
-  reason: string;
-}
+export type { ValidationResult };
 
 interface TemporarySpaceFilePathInput {
   root: string;
@@ -103,7 +100,7 @@ export const getSpaceFilenameFromSource = (source: string): string => {
  */
 export function validateSpaceFilePath(
   spaceFilePath: unknown,
-): FileValidationResult {
+): ValidationResult {
   if (!isDefined(spaceFilePath) || !isString(spaceFilePath)) {
     return { isValid: false, reason: 'spaceFilePath is required to be string' };
   }

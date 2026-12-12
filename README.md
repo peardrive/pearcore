@@ -97,7 +97,7 @@ PearCore runs without central servers. Peer discovery and connections are handle
 - **[HyperDHT](https://github.com/holepunchto/hyperdht)** — the distributed hash table that maps each space to a topic, so peers can find each other without knowing addresses in advance.
 - **[Hyperswarm](https://github.com/holepunchto/hyperswarm)** — joins those topics and maintains direct, encrypted connections to the peers it finds. A peer can announce itself, look up others, or both.
 
-Networking sits behind a small `PeerNetwork` abstraction in [`src/utils/network.utils.ts`](./src/utils/network.utils.ts), so the transport can be swapped without touching the higher-level services.
+Networking sits behind a small `PeerNetwork` abstraction in [`src/utils/network.ts`](./src/utils/network.ts), so the transport can be swapped without touching the higher-level services.
 
 <br>
 

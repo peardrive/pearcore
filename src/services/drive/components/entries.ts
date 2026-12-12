@@ -1,7 +1,7 @@
 import path from 'path';
-import type { SpaceInstance } from '../../space.service.js';
-import { getFileRegistryRecord } from '../../../utils/files/index.js';
-import type { ProgressTracker } from '../../../managers/files/components/progress.js';
+import type { SpaceInstance } from '@/services/space.js';
+import { getFileRegistryRecord } from '@/utils/files';
+import type { ProgressTracker } from '@/managers/files/components/progress.js';
 
 export class GenericFileEntry {
   [key: string]: any;

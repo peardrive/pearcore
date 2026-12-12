@@ -1,4 +1,4 @@
-export type { IndexTaskResult } from '../../../../utils/files/indexing.js';
+export type { IndexTaskResult } from '@/utils/files/indexing.js';
 
 /**
  * Why a file is being indexed. Used to order the shared task queue:
@@ -54,4 +54,4 @@ export type {
   WorkerProgressMessage,
   WorkerRequest,
   WorkerResponse,
-} from '../../../../utils/worker.utils.js';
+} from '@/utils/worker.js';

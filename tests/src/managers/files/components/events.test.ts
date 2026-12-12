@@ -1,9 +1,9 @@
-import * as EVENTS from '../../../../../src/constants/events.constants.js';
+import * as EVENTS from '@/constants/events.js';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { MockCoreFactory } from '../../../../helpers/mock.factory.js';
-import { createSignedEvent, waitForEvent } from '../../../../helpers/file.test.utils.js';
-import { now } from '../../../../../src/utils/general.utils.js';
-import { FileEventBroadcaster } from '../../../../../src/managers/files/components/events.js';
+import { MockCoreFactory } from '../../../../helpers/mock.js';
+import { createSignedEvent, waitForEvent } from '../../../../helpers/file.js';
+import { now } from '@/utils/general.js';
+import { FileEventBroadcaster } from '@/managers/files/components/events.js';
 
 describe('FileEventBroadcaster', () => {
   let factory: any = null;

@@ -2,7 +2,7 @@ import type {
   IndexTaskInput,
   IndexTaskResult,
   IndexingPriority,
-} from './types.js';
+} from '@/managers/files/components/indexing/types.js';
 
 /** Highest priority first. */
 const PRIORITY_ORDER: IndexingPriority[] = ['add', 'change', 'reconcile'];

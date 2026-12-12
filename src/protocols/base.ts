@@ -1,27 +1,21 @@
 import type { EventEmitter } from 'node:events';
-import type {
-  ManagedSocket,
-  SocketManager,
-} from '../managers/sockets.manager.js';
-import {
-  FrameTypes,
-  type MuxManager,
-  type MuxSocket,
-} from '../managers/multiplexer.manager.js';
-import type { NegentropySyncManager } from '../managers/negentropy/negentropy.manager.js';
+import type { SocketManager } from '@/managers/sockets.js';
+import { FrameTypes, type MuxManager } from '@/managers/multiplexer.js';
+import type { SocketLike } from '@/types/socket.js';
+import type { NegentropySyncManager } from '@/managers/negentropy/negentropy.js';
 import type {
   SpaceFileListManager,
   SpaceFileManager,
-} from '../managers/files/files.manager.js';
-import type { MessageManager } from '../managers/message.manager.js';
-import type { SessionManager } from '../managers/session.manager.js';
-import type { Database } from '../types/database.js';
-import type { SignedProtocolMessage } from '../utils/protocol.utils.js';
-import type { SpacePolicy } from '../utils/policy.utils.js';
-import { publicKeyIsAllowedToRead } from '../utils/policy.utils.js';
-import { createProtocolContext } from './shared/context.js';
-import type { ProtocolContext } from './shared/context.js';
-import type { Guard } from './shared/guards.js';
+} from '@/managers/files/files.js';
+import type { MessageManager } from '@/managers/message.js';
+import type { SessionManager } from '@/managers/session.js';
+import type { Database } from '@/types/database.js';
+import type { SignedProtocolMessage } from '@/utils/protocol';
+import type { SpacePolicy } from '@/utils/policy.js';
+import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
+import { createProtocolContext } from '@/protocols/shared/context.js';
+import type { ProtocolContext } from '@/protocols/shared/context.js';
+import type { Guard } from '@/protocols/shared/guards.js';
 
 /**
  * Connection details supplied with a message received from a peer.
@@ -40,7 +34,10 @@ export type ProtocolMessage<Payload = unknown> = SignedProtocolMessage<Payload>;
 /**
  * A socket that can send both protocol messages and multiplexed streams.
  */
-export type ProtocolSocket = ManagedSocket & MuxSocket;
+export interface ProtocolSocket extends SocketLike {
+  /** Optional readable label used in logs and snapshots. */
+  name?: string;
+}
 
 /**
  * Managers made available to protocol handlers by initialization.

@@ -1,14 +1,54 @@
-import { createChild } from '../../../logger.js';
-import { now } from '../../../utils/general.utils.js';
-import { hex, randomNonce } from '../../../utils/crypto.utils.js';
-import type { SessionManager } from '../../session.manager.js';
+import { createChild } from '@/logger.js';
+import type { Logger } from 'pino';
+import { now } from '@/utils/general.js';
+import { hex, randomNonce } from '@/utils/crypto.js';
+import type { SessionManager } from '@/managers/session.js';
 
-const logger: any = createChild('MessageRequestScheduler');
+const logger: Logger = createChild('MessageRequestScheduler');
 
 interface MessageAssignment {
   assignmentKey: string;
   messageIds: Set<string>;
   requestedAt: number;
+}
+
+/** Sends a request for a batch of message ids to a provider. */
+export type MessageRequestHandler = (
+  publicKey: string,
+  messageIds: string[],
+  assignmentKey: string,
+) => Promise<unknown>;
+
+/** Tells a provider to stop delivering an assignment. */
+export type MessageCancelHandler = (
+  publicKey: string,
+  assignmentKey: string,
+) => Promise<unknown>;
+
+/** Options accepted when releasing an assignment. */
+export interface ReleaseProviderOptions {
+  /** Increase the provider's penalty. */
+  penalize?: boolean;
+  /** Send a cancellation, so the provider stops delivering. */
+  notify?: boolean;
+}
+
+/** One dispatched assignment returned by {@link MessageRequestScheduler.assign}. */
+export interface DispatchedAssignment {
+  publicKey: string;
+  messageIds: string[];
+}
+
+/** Session and topic required by {@link MessageRequestScheduler}. */
+export interface MessageRequestSchedulerDependencies {
+  /** Current session instance. */
+  sessionManager: Pick<SessionManager, 'getMessageConfig'>;
+  /** Space topic hash. */
+  topic: string;
+  /** Sends the request for a batch of message ids to a provider. */
+  request?: MessageRequestHandler | null;
+  /** Tells a provider to stop delivering an assignment. */
+  cancel?: MessageCancelHandler | null;
 }
 
 /**
@@ -32,12 +72,16 @@ interface MessageAssignment {
  *   are never assigned to it again.
  */
 export class MessageRequestScheduler {
-  [key: string]: any;
+  sessionManager: MessageRequestSchedulerDependencies['sessionManager'];
+  topic: string;
+  request: MessageRequestHandler | null;
+  cancel: MessageCancelHandler | null;
   private queue: Set<string>;
   private providers: Map<string, Set<string>>;
   private assignments: Map<string, MessageAssignment>;
   private assignedTo: Map<string, string>;
   private penalties: Map<string, number>;
+
   /**
    * @param params
    * @param params.sessionManager - Current session instance.
@@ -45,7 +89,12 @@ export class MessageRequestScheduler {
    * @param [params.request] - Sends the request for a batch of message ids to a provider.
    * @param [params.cancel] - Tells a provider to stop delivering an assignment.
    */
-  constructor({ sessionManager, topic, request = null, cancel = null }: any) {
+  constructor({
+    sessionManager,
+    topic,
+    request = null,
+    cancel = null,
+  }: MessageRequestSchedulerDependencies) {
     this.sessionManager = sessionManager;
     this.topic = topic;
     this.request = request;
@@ -94,7 +143,7 @@ export class MessageRequestScheduler {
    * Sets the function that requests a batch of message ids from a provider.
    * @param request
    */
-  setRequestHandler(request: any) {
+  setRequestHandler(request: MessageRequestHandler) {
     this.request = request;
   }
 
@@ -102,7 +151,7 @@ export class MessageRequestScheduler {
    * Sets the function that tells a provider to stop delivering an assignment.
    * @param cancel
    */
-  setCancelHandler(cancel: any) {
+  setCancelHandler(cancel: MessageCancelHandler) {
     this.cancel = cancel;
   }
 
@@ -300,10 +349,10 @@ export class MessageRequestScheduler {
    * Distributes queued ids to idle providers, one batch per provider.
    * @returns The new assignments.
    */
-  assign() {
+  assign(): DispatchedAssignment[] {
     if (!this.request) return [];
 
-    const dispatched = [];
+    const dispatched: DispatchedAssignment[] = [];
 
     for (const publicKey of this.pickIdleProviders()) {
       const messageIds = this.pickBatch(publicKey);
@@ -323,7 +372,7 @@ export class MessageRequestScheduler {
    * @param messageIds
    * @returns */
   async assignBatch(publicKey: string, messageIds: string[]) {
-    const assignment = {
+    const assignment: MessageAssignment = {
       assignmentKey: hex(randomNonce()),
       messageIds: new Set(messageIds),
       requestedAt: now(),
@@ -336,15 +385,18 @@ export class MessageRequestScheduler {
     }
 
     return Promise.resolve()
-      .then(() => this.request(publicKey, messageIds, assignment.assignmentKey))
-      .catch((error) => {
+      .then(() => this.request!(publicKey, messageIds, assignment.assignmentKey))
+      .catch((error: unknown) => {
         if (this.assignments.get(publicKey) !== assignment) return;
 
-        logger.warn('Failed to request messages', {
-          publicKey,
-          topic: this.topic,
-          error,
-        });
+        logger.warn(
+          {
+            publicKey,
+            topic: this.topic,
+            error,
+          },
+          'Failed to request messages',
+        );
 
         // the request may have reached the provider before failing
         this.releaseProvider(publicKey, { penalize: true, notify: true });
@@ -361,7 +413,7 @@ export class MessageRequestScheduler {
    */
   releaseProvider(
     publicKey: string,
-    { penalize = false, notify = false }: any = {},
+    { penalize = false, notify = false }: ReleaseProviderOptions = {},
   ) {
     const assignment = this.assignments.get(publicKey);
     if (!assignment) return;
@@ -382,13 +434,16 @@ export class MessageRequestScheduler {
 
     if (notify && this.cancel) {
       Promise.resolve()
-        .then(() => this.cancel(publicKey, assignment.assignmentKey))
-        .catch((error) =>
-          logger.warn('Failed to cancel assignment', {
-            publicKey,
-            topic: this.topic,
-            error,
-          }),
+        .then(() => this.cancel!(publicKey, assignment.assignmentKey))
+        .catch((error: unknown) =>
+          logger.warn(
+            {
+              publicKey,
+              topic: this.topic,
+              error,
+            },
+            'Failed to cancel assignment',
+          ),
         );
     }
   }
@@ -400,7 +455,7 @@ export class MessageRequestScheduler {
    */
   reclaimStalled() {
     const staleBefore = now() - this.settings.requestTimeout;
-    const released = [];
+    const released: string[] = [];
 
     for (const [publicKey, assignment] of [...this.assignments]) {
       if (assignment.requestedAt > staleBefore) continue;

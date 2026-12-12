@@ -27,6 +27,11 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
 
+    /* Import alias: `@/x` resolves to `src/x` in source and tests. */
+    "paths": {
+      "@/*": ["./src/*", "./src/*/index.ts"]
+    },
+
     /* This config only type-checks; tsconfig.build.json emits */
     "noEmit": true
   },

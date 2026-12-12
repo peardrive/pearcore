@@ -1,13 +1,13 @@
-import * as MESSAGES from '../../constants/messages.constants.js';
+import * as MESSAGES from '@/constants/messages.js';
 import {
   publicKeyIsAllowedToBroadcast,
   publicKeyIsAllowedToRead,
-} from '../../utils/policy.utils.js';
-import type { SpacePolicy } from '../../utils/policy.utils.js';
-import type { ProtocolValidationResult } from '../../utils/protocol.utils.js';
-import { hex } from '../../utils/crypto.utils.js';
-import type { SocketManager } from '../../managers/sockets.manager.js';
-import type { ProtocolContext } from './context.js';
+} from '@/utils/policy.js';
+import type { SpacePolicy } from '@/utils/policy.js';
+import type { ValidationResult } from '@/utils/validation.js';
+import { hex } from '@/utils/crypto.js';
+import type { SocketManager } from '@/managers/sockets.js';
+import type { ProtocolContext } from '@/protocols/shared/context.js';
 
 /**
  * Which identity a space permission check applies to.
@@ -38,7 +38,7 @@ export type Guard = (
 /**
  * Payload validator accepted by {@link validPayload}.
  */
-export type PayloadValidator = (message: any) => ProtocolValidationResult;
+export type PayloadValidator = (message: any) => ValidationResult;
 
 /**
  * Resolves the topic a subscription check should evaluate for a message.

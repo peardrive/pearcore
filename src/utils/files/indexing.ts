@@ -4,14 +4,14 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
   DEFAULT_CHUNK_SIZE,
   INDEX_BLOCK_SIZE,
-} from '../../constants/global.constants.js';
-import { getFileMetaHashFromStat } from './metadata.js';
-import { hash } from '../crypto.utils.js';
+} from '@/constants/global.js';
+import { getFileMetaHashFromStat } from '@/utils/files/metadata.js';
+import { hash } from '@/utils/crypto.js';
 import {
   buildMerkleTreeFromLeafHashes,
   getLeafCount,
-} from '../merkletree.utils.js';
-import type { MerkleTree } from '../merkletree.utils.js';
+} from '@/utils/merkletree.js';
+import type { MerkleTree } from '@/utils/merkletree.js';
 
 /** Result of indexing one local file. */
 export type IndexTaskResult =

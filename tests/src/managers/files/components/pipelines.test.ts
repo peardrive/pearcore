@@ -4,8 +4,8 @@ import {
   cleanup,
   generateRandomFile,
   makeTempDir,
-} from '../../../../helpers/general.utils.js';
-import { FilePipelineManager } from '../../../../../src/managers/files/components/pipelines.js';
+} from '../../../../helpers/general.js';
+import { FilePipelineManager } from '@/managers/files/components/pipelines.js';
 
 describe('FilePipelineManager', () => {
   let rootDirectory: any;

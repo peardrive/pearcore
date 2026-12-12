@@ -1,17 +1,17 @@
 import path from 'path';
 import { createReadStream } from 'fs';
-import * as EVENTS from '../../../../../src/constants/events.constants.js';
+import * as EVENTS from '@/constants/events.js';
 import { describe, expect, it, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { MockCoreFactory } from '../../../../helpers/mock.factory.js';
-import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/general.utils.js';
-import { waitForEvent } from '../../../../helpers/file.test.utils.js';
+import { MockCoreFactory } from '../../../../helpers/mock.js';
+import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/general.js';
+import { waitForEvent } from '../../../../helpers/file.js';
 import {
   createFileStream,
   closeFile,
   getFileSize,
-} from '../../../../../src/utils/system.utils.js';
-import { generateMerkleTree } from '../../../../../src/utils/merkletree.utils.js';
-import { parseFilePath } from '../../../../../src/utils/parsers.utils.js';
+} from '@/utils/system.js';
+import { generateMerkleTree } from '@/utils/merkletree.js';
+import { parseFilePath } from '@/utils/parsers.js';
 
 describe('SpaceDownloadTask', () => {
   const SPACE_FILE_PATH = '/document.txt';

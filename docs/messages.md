@@ -11,11 +11,11 @@ PearCore routes messages between peers that share a space and have the required 
 The messaging API reference is being expanded. In the meantime, start from the source:
 :::
 
-- `src/services/message.service.ts` - public messaging operations
-- `src/managers/message.manager.ts` - message routing and delivery
+- `src/services/message.ts` - public messaging operations
+- `src/managers/message.ts` - message routing and delivery
 - `src/managers/negentropy/` - history synchronization
 - `src/protocols/message.protocol.ts` - peer-to-peer message protocol
-- `src/constants/messages.constants.ts` - message constants
+- `src/constants/messages.ts` - message constants
 
 <br>
 

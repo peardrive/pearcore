@@ -3,28 +3,28 @@ import { eq, and, asc, isNotNull } from 'drizzle-orm';
 import {
   DEFAULT_CHUNK_SIZE,
   DEFAULT_INDEX_DB_BATCH_SIZE,
-} from '../../constants/global.constants.js';
-import { generateMerkleTree, getLeafCount } from '../merkletree.utils.js';
-import { isNumber } from '../general.utils.js';
+} from '@/constants/global.js';
+import { generateMerkleTree, getLeafCount } from '@/utils/merkletree.js';
+import { isNumber } from '@/utils/general.js';
 import {
   downloadRecord,
   fileIndex,
   fileRegistry,
-} from '../../database/schemas/file.schema.js';
+} from '@/database/schemas/file.js';
 import {
   createFileStream,
   fileExists,
   getFileSize,
-} from '../system.utils.js';
-import { createfileRegistryRecord } from './local.js';
+} from '@/utils/system.js';
+import { createfileRegistryRecord } from '@/utils/files/registry.js';
 import {
   getFileMetaHashFromSource,
   getSpaceFilenameFromSource,
   getSpacePathFromSource,
-} from './metadata.js';
+} from '@/utils/files/metadata.js';
 import type { FileHandle } from 'node:fs/promises';
-import type { MerkleNode, MerkleTree } from '../merkletree.utils.js';
-import type { Database } from '../../types/database.js';
+import type { MerkleNode, MerkleTree } from '@/utils/merkletree.js';
+import type { Database } from '@/types/database.js';
 
 export type FileIndexRecord = typeof fileIndex.$inferSelect;
 

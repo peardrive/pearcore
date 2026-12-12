@@ -1,5 +1,5 @@
-import { NegentropyModeOptions } from '../../../constants/events.constants.js';
-import { DEFAULT_READ_BATCH_SIZE } from '../../../constants/global.constants.js';
+import { NegentropyModeOptions } from '@/constants/events.js';
+import { DEFAULT_READ_BATCH_SIZE } from '@/constants/global.js';
 import {
   computeRangeBuckets,
   computeRangeFingerprint,
@@ -8,15 +8,35 @@ import {
   getMessagesByIds,
   listMessageIdsInRange,
   type MessageBound,
-} from '../../../utils/message.utils.js';
-import type { SessionManager } from '../../session.manager.js';
+  type RangeParams,
+} from '@/utils/message.js';
+import type { NegentropyRange } from '@/utils/protocol';
+import type { SessionManager } from '@/managers/session.js';
 
-export const NegentropyRole = {
+/** Local role in one reconciliation session. */
+export type NegentropyRoleValue = 'initiator' | 'responder';
+
+/** Lifecycle state of one reconciliation session. */
+export type NegentropyStateValue =
+  | 'idle'
+  | 'reconciling'
+  | 'done'
+  | 'failed';
+
+export const NegentropyRole: {
+  INITIATOR: NegentropyRoleValue;
+  RESPONDER: NegentropyRoleValue;
+} = {
   INITIATOR: 'initiator',
   RESPONDER: 'responder',
 };
 
-export const NegentropyStates = {
+export const NegentropyStates: {
+  IDLE: NegentropyStateValue;
+  RECONCILING: NegentropyStateValue;
+  DONE: NegentropyStateValue;
+  FAILED: NegentropyStateValue;
+} = {
   IDLE: 'idle',
   RECONCILING: 'reconciling',
   DONE: 'done',
@@ -36,6 +56,28 @@ export class NegentropySyncError extends Error {
   }
 }
 
+/** Session access needed by {@link NegentropySync}. */
+export type NegentropySyncSession = Pick<
+  SessionManager,
+  'getDatabase' | 'getMessageConfig'
+>;
+
+/** Construction input for {@link NegentropySync}. */
+export interface NegentropySyncParams {
+  /** Current session instance. */
+  session: NegentropySyncSession;
+  /** Local primary key of the space. */
+  spaceId: number;
+  /** Space topic hash (used to rebuild signed messages). */
+  topic: string;
+  /** Public key of the remote peer. */
+  peerPublicKey?: string | null;
+  /** Role of the local node in this session. */
+  role: NegentropyRoleValue;
+  /** Read batch size used by the range queries. */
+  batchSize?: number;
+}
+
 /**
  * The smallest unit of message-history synchronization: reconciles the message set of
  * ONE space between the local node and ONE remote peer, using Range-Based Set
@@ -53,7 +95,22 @@ export class NegentropySyncError extends Error {
  * ```
  */
 export class NegentropySync {
-  [key: string]: any;
+  session: NegentropySyncSession;
+  spaceId: number;
+  topic: string;
+  peerPublicKey: string | null;
+  role: NegentropyRoleValue;
+  batchSize: number;
+  /** Messages the local node has and the peer is missing. */
+  have: Set<string>;
+  /** Messages the peer has and the local node is missing. */
+  need: Set<string>;
+  state: NegentropyStateValue;
+  snapshotRowId: number | null;
+  rounds: number;
+  error: unknown;
+  _busy: boolean;
+
   /**
    * @param params
    * @param params.session - Current session instance.
@@ -63,7 +120,7 @@ export class NegentropySync {
    * @param params.role - Role of the local node in this session.
    * @param [params.batchSize]
    */
-  constructor(params: any) {
+  constructor(params: NegentropySyncParams) {
     const {
       session,
       spaceId,
@@ -73,7 +130,7 @@ export class NegentropySync {
       batchSize = DEFAULT_READ_BATCH_SIZE,
     } = params;
 
-    if (!Object.values(NegentropyRole).includes(role)) {
+    if (role !== NegentropyRole.INITIATOR && role !== NegentropyRole.RESPONDER) {
       throw new TypeError(`invalid role: ${role}`);
     }
 
@@ -85,9 +142,7 @@ export class NegentropySync {
 
     this.batchSize = batchSize;
 
-    /** Messages the local node has and the peer is missing. */
     this.have = new Set();
-    /** Messages the peer has and the local node is missing. */
     this.need = new Set();
 
     this.state = NegentropyStates.IDLE;
@@ -99,7 +154,7 @@ export class NegentropySync {
   }
 
   get db() {
-    return this.session.getDatabase().db;
+    return this.session.getDatabase().db!;
   }
 
   get reconciliationConfig() {
@@ -171,7 +226,9 @@ export class NegentropySync {
    * @param responderRanges - Incoming Negentropy range.
    * @returns The reply to send back, or `null` if nothing must be sent.
    */
-  async reconcile(responderRanges: any[]) {
+  async reconcile(
+    responderRanges: NegentropyRange[],
+  ): Promise<NegentropyRange[] | null> {
     // reconciliation should be avoided is the state of syncing is finished or failed in process
     if (
       this.state === NegentropyStates.DONE ||
@@ -219,7 +276,7 @@ export class NegentropySync {
         }
 
         return ranges;
-      } catch (error) {
+      } catch (error: unknown) {
         this.state = NegentropyStates.FAILED;
         this.error = error;
         throw error;
@@ -232,7 +289,7 @@ export class NegentropySync {
    * Some "needs" may already be stored locally because they arrived as live messages
    * (or from another peer) after the snapshot was taken.
    * @returns */
-  async resolveNeeds() {
+  async resolveNeeds(): Promise<string[]> {
     if (this.need.size === 0) return [];
 
     const existing = await getMessagesByIds(this.db, {
@@ -254,8 +311,10 @@ export class NegentropySync {
    * trailing SKIPs are dropped.
    * @param incomingRanges - Ranges received from the peer.
    */
-  async _processRanges(incomingRanges: any[]) {
-    const output = [];
+  async _processRanges(
+    incomingRanges: NegentropyRange[],
+  ): Promise<NegentropyRange[]> {
+    const output: NegentropyRange[] = [];
     let lowerBound: MessageBound | null = null;
     let pendingSkip = false;
 
@@ -319,7 +378,10 @@ export class NegentropySync {
           }
 
           const localIds = await listMessageIdsInRange(this.db, query);
-          const isIdentical = this.collectRangeDifference(localIds, range.ids);
+          const isIdentical = this.collectRangeDifference(
+            localIds,
+            range.ids ?? [],
+          );
 
           if (isIdentical) {
             pendingSkip = true;
@@ -341,7 +403,7 @@ export class NegentropySync {
             this.createRangeQueryPayload(lowerBound, upperBound),
           );
 
-          this.collectRangeDifference(localIds, range.ids);
+          this.collectRangeDifference(localIds, range.ids ?? []);
           pendingSkip = true;
           break;
         }
@@ -366,7 +428,7 @@ export class NegentropySync {
     lowerBound: MessageBound | null,
     upperBound: MessageBound | null,
     knownTotal: number | null = null,
-  ) {
+  ): Promise<NegentropyRange[]> {
     const query = this.createRangeQueryPayload(lowerBound, upperBound);
     const total = knownTotal ?? (await countMessagesInRange(this.db, query));
 
@@ -429,7 +491,7 @@ export class NegentropySync {
   createRangeQueryPayload(
     lowerBound: MessageBound | null,
     upperBound: MessageBound | null,
-  ) {
+  ): RangeParams {
     return {
       spaceId: this.spaceId,
       lowerBound,

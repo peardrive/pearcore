@@ -1,7 +1,20 @@
-type ProviderInfo = { lastRequestableLeaf: number | undefined };
+import type { SpaceFileListManager } from '@/managers/files/files.js';
+
+export interface ProviderInfo {
+  lastRequestableLeaf: number | undefined;
+}
+
+/** Managers and file identity required by {@link ProviderList}. */
+export interface ProviderListDependencies {
+  spaceFileListManager: Pick<SpaceFileListManager, 'get'>;
+  topic: string;
+  spaceFilePath: string;
+  rootHash: string;
+  onDrop?: (publicKey: string) => void;
+}
 
 export class ProviderList {
-  private spaceFileListManager: any;
+  private spaceFileListManager: ProviderListDependencies['spaceFileListManager'];
   private topic: string;
   private spaceFilePath: string;
   private rootHash: string;
@@ -14,13 +27,7 @@ export class ProviderList {
     spaceFilePath,
     rootHash,
     onDrop,
-  }: {
-    spaceFileListManager: any;
-    topic: string;
-    spaceFilePath: string;
-    rootHash: string;
-    onDrop?: (publicKey: string) => void;
-  }) {
+  }: ProviderListDependencies) {
     this.spaceFileListManager = spaceFileListManager;
     this.topic = topic;
     this.spaceFilePath = spaceFilePath;

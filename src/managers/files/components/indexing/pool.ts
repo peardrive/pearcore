@@ -1,22 +1,22 @@
 import { performance } from 'node:perf_hooks';
-import { createChild } from '../../../../logger.js';
+import { createChild } from '@/logger.js';
 import {
   DEFAULT_CHUNK_SIZE,
   INDEX_BLOCK_SIZE,
-} from '../../../../constants/global.constants.js';
-import { indexLocalFile } from '../../../../utils/files/indexing.js';
+} from '@/constants/global.js';
+import { indexLocalFile } from '@/utils/files/indexing.js';
 import {
   resolveWorkerScript,
   spawnWorker,
   type ManagedWorker,
   type WorkerResponse,
-} from '../../../../utils/worker.utils.js';
-import { IndexTaskQueue, type QueuedIndexTask } from './queue.js';
+} from '@/utils/worker.js';
+import { IndexTaskQueue, type QueuedIndexTask } from '@/managers/files/components/indexing/queue.js';
 import type {
   IndexTaskInput,
   IndexTaskResult,
   IndexingServiceOptions,
-} from './types.js';
+} from '@/managers/files/components/indexing/types.js';
 
 const logger = createChild('FileIndexing');
 
@@ -264,7 +264,7 @@ export class IndexingService {
 
     this.started = true;
     this.workerScript = resolveWorkerScript(
-      new URL('../../../../utils/worker.utils.js', import.meta.url),
+      new URL('../../../../utils/worker.js', import.meta.url),
     );
 
     if (!this.workerScript) {

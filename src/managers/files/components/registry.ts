@@ -1,23 +1,23 @@
 import type { FileHandle } from 'node:fs/promises';
 import type { EventEmitter } from 'node:events';
-import * as EVENTS from '../../../constants/events.constants.js';
+import * as EVENTS from '@/constants/events.js';
 import path from 'node:path';
-import { now } from '../../../utils/general.utils.js';
+import { now } from '@/utils/general.js';
 import {
   getSpace,
   getSpaceTopicHash,
   getSpaceToTopicMap,
-} from '../../../utils/space.utils.js';
+} from '@/utils/space.js';
 import {
   fileExists,
   getFileSize,
   posixPathJoin,
-} from '../../../utils/system.utils.js';
-import { createSpaceFileRecordSignature } from '../../../utils/protocol.utils.js';
+} from '@/utils/system.js';
+import { createSpaceFileRecordSignature } from '@/utils/protocol';
 import type {
   SignedSpaceFileRecord,
   SpaceFileRecordPayload,
-} from '../../../utils/protocol.utils.js';
+} from '@/utils/protocol';
 import {
   deleteFileRecord,
   deleteFileRecords,
@@ -29,35 +29,35 @@ import {
   getFileRegistryRecord,
   listDownloadRegistryIds,
   type FileRegistryRecord,
-} from '../../../utils/files/index.js';
+} from '@/utils/files';
 import {
   generateMerkleTree,
   getLeafCount,
   type MerkleTree,
-} from '../../../utils/merkletree.utils.js';
-import { createChild } from '../../../logger.js';
-import { ProgressTracker } from './progress.js';
-import { DEFAULT_CHUNK_SIZE } from '../../../constants/global.constants.js';
+} from '@/utils/merkletree.js';
+import { createChild } from '@/logger.js';
+import { ProgressTracker } from '@/managers/files/components/progress.js';
+import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
 import {
   DEFAULT_FILES_INDEXING,
   DEFAULT_FILES_LOCAL_CHANGE_BACKOFF,
-} from '../../session.manager.js';
-import { hex, randomNonce } from '../../../utils/crypto.utils.js';
+} from '@/managers/session.js';
+import { hex, randomNonce } from '@/utils/crypto.js';
 import {
   IndexingService,
   FileCooldownTable,
-} from './indexing/index.js';
+} from '@/managers/files/components/indexing';
 import type {
   CooldownReason,
   CooldownState,
   CooldownStatus,
-} from './indexing/index.js';
-import type { Database } from '../../../types/database.js';
-import type { SessionManager, FilesSession } from '../../session.manager.js';
-import type { SpaceFileListManager } from '../files.manager.js';
-import type { FileEventBroadcaster } from './events.js';
-import type { FilePipelineManager } from './pipelines.js';
-import type { LocalFileWatcher } from './watcher.js';
+} from '@/managers/files/components/indexing';
+import type { Database } from '@/types/database.js';
+import type { SessionManager, FilesSession } from '@/managers/session.js';
+import type { SpaceFileListManager } from '@/managers/files/files.js';
+import type { FileEventBroadcaster } from '@/managers/files/components/events.js';
+import type { FilePipelineManager } from '@/managers/files/components/pipelines.js';
+import type { LocalFileWatcher } from '@/managers/files/components/watcher.js';
 
 const logger = createChild('LocalFileRegistry');
 

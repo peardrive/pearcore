@@ -15,17 +15,17 @@ This page is being expanded. The source tree is the best reference for now.
 
 ## Layers
 
-- **Discovery** - `src/managers/connection.manager.ts` joins space topics and discovers peers.
-- **Sessions** - `src/managers/session.manager.ts` tracks peer sessions and authentication state.
-- **Multiplexing** - `src/managers/multiplexer.manager.ts` manages protocol streams over a connection.
+- **Discovery** - `src/managers/connection.ts` joins space topics and discovers peers.
+- **Sessions** - `src/managers/session.ts` tracks peer sessions and authentication state.
+- **Multiplexing** - `src/managers/multiplexer.ts` manages protocol streams over a connection.
 - **Protocols** - `src/protocols/` defines the messages exchanged between peers.
-- **Delivery** - `src/managers/files/components/delivery.ts` and `src/managers/throttle.manager.ts` coordinate outbound work.
+- **Delivery** - `src/managers/files/components/delivery.ts` and `src/managers/throttle.ts` coordinate outbound work.
 
 <br>
 
 ## Protocol handlers
 
-Every protocol type has its own handler file under `src/protocols/<family>/`, named after the protocol it serves (for example `files/content-request.handler.ts`). `src/protocols/map.ts` is the registry that binds message types to handlers.
+Every protocol type has its own handler file under `src/protocols/<family>/`, named after the protocol it serves (for example `files/contentRequest.ts`). `src/protocols/map.ts` is the registry that binds message types to handlers.
 
 Repeated preconditions are composed from `src/protocols/shared/guards.ts`:
 

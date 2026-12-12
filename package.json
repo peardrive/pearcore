@@ -22,7 +22,7 @@
   },
   "scripts": {
     "prebuild": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "precommit": "npm run typecheck && npm run build && npm test -- --run && npm run docs:build",
@@ -68,6 +68,7 @@
     "esbuild": "^0.28.2",
     "pear-interface": "^1.1.0",
     "prettier": "^3.9.10",
+    "tsc-alias": "^1.9.12",
     "typescript": "^5.9.3",
     "vitepress": "^1.6.4",
     "vitest": "^4.0.8"

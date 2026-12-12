@@ -1,7 +1,7 @@
 // @ts-nocheck
 import dgram from 'node:dgram';
-import { startBootstrapper } from '../../src/utils/network.utils.js';
-import { BaseCoreFactory } from './factory.base.js';
+import { startBootstrapper } from '@/utils/network.js';
+import { BaseCoreFactory } from './baseFactory.js';
 
 /**
  * Binds a UDP port on loopback and returns the port the OS picked, or the given one.
