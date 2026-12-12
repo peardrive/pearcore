@@ -1,29 +1,119 @@
-import * as EVENTS from '../../../constants/events.constants.js';
-import { isDefined } from '../../../utils/general.utils.js';
-import { getSpace, getSpaceTopicHash } from '../../../utils/space.utils.js';
-import { fileExists, posixPathJoin } from '../../../utils/system.utils.js';
+import type { EventEmitter } from 'node:events';
+import * as EVENTS from '@/constants/events.js';
+import { isDefined } from '@/utils/general.js';
+import { getSpace, getSpaceTopicHash } from '@/utils/space.js';
+import { fileExists, posixPathJoin } from '@/utils/system.js';
 import {
   getFileRegistryRecord,
   getFileTreeRecord,
   getTemporarySourcePathForSpaceFile,
   createDownloadRecord,
   setDownloadAsComplete,
-} from '../../../utils/files/index.js';
-import { parseFilePath } from '../../../utils/parsers.utils.js';
-import { createChild } from '../../../logger.js';
-import { hex, hash } from '../../../utils/crypto.utils.js';
-import { ProviderList } from './providers.js';
-import { SpaceTreePuller } from './trees.js';
-import { LeafDeliveryScheduler } from './scheduler.js';
-import { SequentialWriter } from './writer.js';
-import { ProgressTracker } from './progress.js';
+  type DownloadRecord,
+} from '@/utils/files';
+import { parseFilePath } from '@/utils/parsers.js';
+import { createChild } from '@/logger.js';
+import { hex, hash } from '@/utils/crypto.js';
+import type { SignedProtocolMessage } from '@/utils/protocol';
+import type { MerkleTree } from '@/utils/merkletree.js';
+import type { Database } from '@/types/database.js';
+import type { SessionManager } from '@/managers/session.js';
+import type { SocketManager } from '@/managers/sockets.js';
+import type { MessageManager } from '@/managers/message.js';
+import type { ConnectionManager } from '@/managers/connection.js';
+import type { SpaceFileListManager } from '@/managers/files/files.js';
+import type { FilePipelineManager } from '@/managers/files/components/pipelines.js';
+import { ProviderList } from '@/managers/files/components/providers.js';
+import { SpaceTreePuller } from '@/managers/files/components/trees.js';
+import type { SpaceFileTreeResponseMessage } from '@/managers/files/components/trees.js';
+import { LeafDeliveryScheduler } from '@/managers/files/components/scheduler.js';
+import { SequentialWriter } from '@/managers/files/components/writer.js';
+import { ProgressTracker } from '@/managers/files/components/progress.js';
+import type { ProgressSnapshot } from '@/managers/files/components/progress.js';
 
 const logger = createChild('SpaceDownloadTask');
 
-export class SpaceDownloadTask {
-  [key: string]: any;
+/** The subset of a space record a download needs. */
+export interface SpaceFileTarget {
+  id: number;
+  spaceName: string;
+  publicKey: string;
+  nonce: string;
+}
 
-  constructor(emitter: any, managers: any) {
+/** Parameters for starting a brand new download. */
+export interface SetDownloadTaskParams {
+  space: SpaceFileTarget;
+  spaceFilePath: string;
+  rootHash: string;
+  finalDestination: string;
+}
+
+/** Incoming `SpaceHashList` event context. */
+interface SpaceHashListEvent {
+  message: SignedProtocolMessage<string[]>;
+  topics: string[];
+}
+
+/** Incoming `SpaceFileTreeResponse` event context. */
+interface SpaceFileTreeResponseEvent {
+  message: SpaceFileTreeResponseMessage;
+}
+
+/** Managers required by {@link SpaceDownloadTask}. */
+export interface SpaceDownloadTaskDependencies {
+  sessionManager: Pick<
+    SessionManager,
+    'getDatabase' | 'session' | 'getAccount' | 'getCredentials' | 'getDownloadConfig'
+  >;
+  spaceFileListManager: Pick<SpaceFileListManager, 'get'>;
+  messageManager: Pick<MessageManager, 'sendMessageToSocket'>;
+  socketManager: Pick<SocketManager, 'getConnectedSockets'>;
+  connectionManager: Pick<ConnectionManager, 'connectWith'>;
+  pipelines: Pick<FilePipelineManager, 'acquire' | 'release'>;
+}
+
+export class SpaceDownloadTask {
+  emitter: Pick<EventEmitter, 'on' | 'off'>;
+  sessionManager: SpaceDownloadTaskDependencies['sessionManager'];
+  spaceFileListManager: SpaceDownloadTaskDependencies['spaceFileListManager'];
+  messageManager: SpaceDownloadTaskDependencies['messageManager'];
+  socketManager: SpaceDownloadTaskDependencies['socketManager'];
+  connectionManager: SpaceDownloadTaskDependencies['connectionManager'];
+  pipelines: SpaceDownloadTaskDependencies['pipelines'];
+
+  // state
+  downloadComplete: boolean;
+  _onCompleteCallback: (() => void) | null;
+
+  // identity
+  registryId: number | null;
+  spaceId: number | null;
+  topic: string | null;
+  spaceFilePath: string | null;
+  rootHash: string | null;
+  finalDestination: string | null;
+  key: string | null;
+
+  // file / tree
+  tempFilePath: string | null;
+  tree: MerkleTree | null;
+  leafCount: number | null;
+  nextExpectedLeaf: number;
+  heartbeatTimer: ReturnType<typeof setInterval> | null;
+  _heartbeatRunning: boolean;
+
+  _onProviderEvent: (() => void) | null;
+  _onTreeResponse: ((context: SpaceFileTreeResponseEvent) => void) | null;
+  _onHashList: ((context: SpaceHashListEvent) => void) | null;
+
+  providerList: ProviderList | null;
+  puller: SpaceTreePuller | null;
+  scheduler: LeafDeliveryScheduler | null;
+  writer: SequentialWriter | null;
+  tracker: ProgressTracker;
+
+  constructor(emitter: Pick<EventEmitter, 'on' | 'off'>, managers: SpaceDownloadTaskDependencies) {
     this.emitter = emitter;
     this.sessionManager = managers.sessionManager;
     this.spaceFileListManager = managers.spaceFileListManager;
@@ -51,7 +141,6 @@ export class SpaceDownloadTask {
     this.leafCount = null;
     this.nextExpectedLeaf = 0;
 
-    this.downloadComplete = false;
     this.heartbeatTimer = null;
     this._heartbeatRunning = false;
 
@@ -63,18 +152,19 @@ export class SpaceDownloadTask {
     this.puller = null;
     this.scheduler = null;
     this.writer = null;
+    this.tracker = new ProgressTracker();
   }
 
-  get db() {
-    return this.sessionManager.getDatabase().db;
+  get db(): Database {
+    return this.sessionManager.getDatabase().db!;
   }
 
   get session() {
     return this.sessionManager.session;
   }
 
-  get heartbeatIntervalMs() {
-    return this.session.get('download.heatbeatInterval');
+  get heartbeatIntervalMs(): number {
+    return this.session.get<number>('download.heatbeatInterval')!;
   }
 
   /**
@@ -103,7 +193,7 @@ export class SpaceDownloadTask {
       throw new Error('Download key is not set');
     }
 
-    return await this.pipelines.acquire(this.tempFilePath, this.pipelineOwner, {
+    return await this.pipelines.acquire(this.tempFilePath!, this.pipelineOwner, {
       mode: 'write',
     });
   }
@@ -120,10 +210,10 @@ export class SpaceDownloadTask {
   _buildStack() {
     this.providerList = new ProviderList({
       spaceFileListManager: this.spaceFileListManager,
-      topic: this.topic,
-      spaceFilePath: this.spaceFilePath,
-      rootHash: this.rootHash,
-      onDrop: (publicKey) => this.scheduler.releaseProvider(publicKey),
+      topic: this.topic!,
+      spaceFilePath: this.spaceFilePath!,
+      rootHash: this.rootHash!,
+      onDrop: (publicKey) => this.scheduler?.releaseProvider(publicKey),
     });
 
     this.puller = new SpaceTreePuller({
@@ -131,9 +221,9 @@ export class SpaceDownloadTask {
       socketManager: this.socketManager,
       messageManager: this.messageManager,
       connectionManager: this.connectionManager,
-      topic: this.topic,
-      spaceFilePath: this.spaceFilePath,
-      rootHash: this.rootHash,
+      topic: this.topic!,
+      spaceFilePath: this.spaceFilePath!,
+      rootHash: this.rootHash!,
     });
 
     this.scheduler = new LeafDeliveryScheduler({
@@ -142,12 +232,12 @@ export class SpaceDownloadTask {
       messageManager: this.messageManager,
       connectionManager: this.connectionManager,
       providerList: this.providerList,
-      topic: this.topic,
-      spaceFilePath: this.spaceFilePath,
-      downloadKey: this.key,
+      topic: this.topic!,
+      spaceFilePath: this.spaceFilePath!,
+      downloadKey: this.key!,
     });
 
-    this.tracker = new ProgressTracker({ total: this.leafCount });
+    this.tracker = new ProgressTracker({ total: this.leafCount ?? undefined });
   }
 
   /**
@@ -157,7 +247,7 @@ export class SpaceDownloadTask {
    * @param record.lastPushedLeaf - The last pushed leaf into the file.
    * @param record.registryId - The file registry ID
    */
-  async setRecord(record: any) {
+  async setRecord(record: DownloadRecord) {
     const { finalDestination, lastPushedLeaf, registryId } = record;
 
     const registry = await getFileRegistryRecord(this.db, registryId);
@@ -214,7 +304,7 @@ export class SpaceDownloadTask {
     });
 
     if (this.tree) {
-      this.scheduler.seed(this.nextExpectedLeaf, this.leafCount - 1);
+      this.scheduler!.seed(this.nextExpectedLeaf, this.leafCount! - 1);
     }
   }
 
@@ -226,17 +316,26 @@ export class SpaceDownloadTask {
    * @param params.rootHash - root hash of the file
    * @param params.finalDestination - Final destination path for the downloaded file
    */
-  async setTask({ space, spaceFilePath, rootHash, finalDestination }: any) {
+  async setTask({
+    space,
+    spaceFilePath,
+    rootHash,
+    finalDestination,
+  }: SetDownloadTaskParams) {
     this.spaceId = space.id;
     this.topic = getSpaceTopicHash(space);
     this.spaceFilePath = spaceFilePath;
     this.rootHash = rootHash;
     this.finalDestination = finalDestination;
 
-    const { directory, username } = this.sessionManager.getAccount();
+    const account = this.sessionManager.getAccount();
+    if (!account?.directory || !account.username) {
+      throw new Error('Account directory and username must be configured');
+    }
+
     this.tempFilePath = getTemporarySourcePathForSpaceFile({
-      root: directory,
-      username,
+      root: account.directory,
+      username: account.username,
       spaceFilePath,
       rootHash,
       topic: this.topic,
@@ -258,17 +357,21 @@ export class SpaceDownloadTask {
       );
     }
 
-    this._onProviderEvent = () => this.providerList.refresh();
-    this._onTreeResponse = ({ message }: any) =>
+    const onProviderEvent = () => this.providerList?.refresh();
+    const onTreeResponse = ({ message }: SpaceFileTreeResponseEvent) =>
       this.onTreeResponse(message).catch((err: unknown) => logger.warn(err));
-    this._onHashList = (context: any) =>
+    const onHashList = (context: SpaceHashListEvent) =>
       this.onSpaceHashList(context).catch((err: unknown) => logger.warn(err));
 
-    this.emitter.on(EVENTS.SpaceFileEvent, this._onProviderEvent);
-    this.emitter.on(EVENTS.SpaceFileTreeResponse, this._onTreeResponse);
-    this.emitter.on(EVENTS.SpaceHashList, this._onHashList);
+    this._onProviderEvent = onProviderEvent;
+    this._onTreeResponse = onTreeResponse;
+    this._onHashList = onHashList;
 
-    this.providerList.refresh();
+    this.emitter.on(EVENTS.SpaceFileEvent, onProviderEvent);
+    this.emitter.on(EVENTS.SpaceFileTreeResponse, onTreeResponse);
+    this.emitter.on(EVENTS.SpaceHashList, onHashList);
+
+    this.providerList!.refresh();
 
     await this.heartbeat();
     this.heartbeatTimer = setInterval(
@@ -285,10 +388,16 @@ export class SpaceDownloadTask {
 
     if (this._onProviderEvent) {
       this.emitter.off(EVENTS.SpaceFileEvent, this._onProviderEvent);
-      this.emitter.off(EVENTS.SpaceFileTreeResponse, this._onTreeResponse);
-      this.emitter.off(EVENTS.SpaceHashList, this._onHashList);
       this._onProviderEvent = null;
+    }
+
+    if (this._onTreeResponse) {
+      this.emitter.off(EVENTS.SpaceFileTreeResponse, this._onTreeResponse);
       this._onTreeResponse = null;
+    }
+
+    if (this._onHashList) {
+      this.emitter.off(EVENTS.SpaceHashList, this._onHashList);
       this._onHashList = null;
     }
 
@@ -302,13 +411,13 @@ export class SpaceDownloadTask {
    * @param params.message - Received SpaceHashList message
    * @param params.topics - Provider's subscribed topics
    */
-  async onSpaceHashList({ message, topics }: any) {
-    if (!this.providerList.has(message.publicKey)) return;
-    if (!topics.includes(this.topic)) return;
+  async onSpaceHashList({ message, topics }: SpaceHashListEvent) {
+    if (!this.providerList!.has(message.publicKey)) return;
+    if (!topics.includes(this.topic!)) return;
 
-    const info = this.providerList.get(message.publicKey);
-    if (this.puller.shouldRequest(message.publicKey, info, this.leafCount)) {
-      await this.puller.request(message.publicKey);
+    const info = this.providerList!.get(message.publicKey);
+    if (this.puller!.shouldRequest(message.publicKey, info, this.leafCount)) {
+      await this.puller!.request(message.publicKey);
     }
   }
 
@@ -316,25 +425,25 @@ export class SpaceDownloadTask {
    * Event handler for SpaceFileTreeResponse message received from providers/
    * @param message - Received SpaceFileTreeResponse message
    */
-  async onTreeResponse(message: any) {
-    const result = this.puller.verify(message);
+  async onTreeResponse(message: SpaceFileTreeResponseMessage) {
+    const result = this.puller!.verify(message);
     if (!result.succeed) return;
 
     const { publicKey, tree, lastRequestableLeaf } = result;
-    this.providerList.setAdvertisedLeaf(publicKey, lastRequestableLeaf);
+    this.providerList!.setAdvertisedLeaf(publicKey, lastRequestableLeaf);
 
     if (!this.tree) {
       await this.adoptTree(tree);
     }
 
-    this.scheduler.assign();
+    this.scheduler!.assign();
   }
 
   /**
    * Creates the internal download record and seed the download task.
    * @param tree - Merkle tree received from SpaceFileTreeRequest response.
    */
-  async adoptTree(tree: any) {
+  async adoptTree(tree: MerkleTree) {
     this.tree = tree;
     const height = tree.levels.length - 1;
     this.leafCount = tree.levels[height].length;
@@ -343,14 +452,14 @@ export class SpaceDownloadTask {
     this.tracker.seed(this.nextExpectedLeaf);
 
     if (!this.registryId) {
-      const parsed = parseFilePath(this.spaceFilePath);
+      const parsed = parseFilePath(this.spaceFilePath!);
       const { registryId } = await createDownloadRecord(this.db, {
-        tempFilePath: this.tempFilePath,
-        finalDestination: this.finalDestination,
-        spaceId: this.spaceId,
+        tempFilePath: this.tempFilePath!,
+        finalDestination: this.finalDestination!,
+        spaceId: this.spaceId!,
         spacePath: parsed.dir,
         spaceFilename: parsed.filename,
-        rootHash: this.rootHash,
+        rootHash: this.rootHash!,
         leafCount: this.leafCount,
         height,
       });
@@ -376,7 +485,7 @@ export class SpaceDownloadTask {
       fileHandler,
       leafCount: this.leafCount,
     });
-    this.scheduler.seed(this.nextExpectedLeaf, this.leafCount - 1);
+    this.scheduler!.seed(this.nextExpectedLeaf, this.leafCount - 1);
   }
 
   /**
@@ -390,7 +499,7 @@ export class SpaceDownloadTask {
     await this.writer?.close();
     await this.releaseWritePipeline();
 
-    await setDownloadAsComplete(this.db, this.registryId);
+    await setDownloadAsComplete(this.db, this.registryId!);
     await this.stop();
 
     try {
@@ -407,28 +516,28 @@ export class SpaceDownloadTask {
   async handleChunk(leafIndex: number, chunk: Buffer, publicKey: string) {
     if (this.downloadComplete) return;
 
-    const height = this.tree.levels.length - 1;
-    const leafHashes = this.tree.levels[height];
+    const height = this.tree!.levels.length - 1;
+    const leafHashes = this.tree!.levels[height];
     const chunkHash = hex(hash(chunk));
 
     if (chunkHash !== leafHashes[leafIndex].hash) return;
 
-    const staged = this.writer.stage(leafIndex, chunk);
+    const staged = this.writer!.stage(leafIndex, chunk);
     // if stage=false, then the count will increase contribution pecentage
     // but not the total completion percentage.
     this.tracker.record(publicKey, staged);
 
     if (!staged) return;
 
-    this.scheduler.markDelivered(leafIndex);
+    this.scheduler!.markDelivered(leafIndex);
 
-    const { status } = await this.writer.flush();
+    const { status } = await this.writer!.flush();
     if (status === 'complete') {
       await this.finish();
       return;
     }
 
-    this.scheduler.assign();
+    this.scheduler!.assign();
   }
 
   /**
@@ -439,16 +548,16 @@ export class SpaceDownloadTask {
     this._heartbeatRunning = true;
 
     try {
-      this.providerList.refresh();
+      this.providerList!.refresh();
 
-      for (const [publicKey, info] of this.providerList.entries()) {
-        if (this.puller.shouldRequest(publicKey, info, this.leafCount)) {
-          await this.puller.request(publicKey);
+      for (const [publicKey, info] of this.providerList!.entries()) {
+        if (this.puller!.shouldRequest(publicKey, info, this.leafCount)) {
+          await this.puller!.request(publicKey);
         }
       }
 
-      await this.scheduler.reclaimStalled();
-      this.scheduler.assign();
+      await this.scheduler!.reclaimStalled();
+      this.scheduler!.assign();
     } catch (error) {
       console.log(error);
       logger.warn(error);
@@ -462,7 +571,7 @@ export class SpaceDownloadTask {
    *
    * @returns Current progress percentage and contribution breakdown.
    */
-  getProgress() {
+  getProgress(): ProgressSnapshot {
     return this.tracker.snapshot();
   }
 
@@ -470,7 +579,7 @@ export class SpaceDownloadTask {
    * Attach callback function to track the progress of the download
    * @param callback - Called with each progress snapshot.
    */
-  onProgress(callback: (snapshot: any) => void) {
+  onProgress(callback: (snapshot: ProgressSnapshot) => void) {
     this.tracker.on('progress', callback);
   }
 
@@ -478,7 +587,7 @@ export class SpaceDownloadTask {
    * Detach callback from tracker event emitter
    * @param callback - Progress callback to detach.
    */
-  offProgress(callback: (snapshot: any) => void) {
+  offProgress(callback: (snapshot: ProgressSnapshot) => void) {
     this.tracker.off('progress', callback);
   }
 

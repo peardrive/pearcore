@@ -1,35 +1,134 @@
-import * as EVENTS from '../../constants/events.constants.js';
-import * as MESSAGES from '../../constants/messages.constants.js';
-import { SPACE_SYNC_STATES } from '../../constants/space.constants.js';
-import { createChild } from '../../logger.js';
-import { hex, randomNonce } from '../../utils/crypto.utils.js';
-import { now } from '../../utils/general.utils.js';
+import type { EventEmitter } from 'node:events';
+import type { Logger } from 'pino';
+import * as EVENTS from '@/constants/events.js';
+import * as MESSAGES from '@/constants/messages.js';
+import { SPACE_SYNC_STATES } from '@/constants/space.js';
+import { createChild } from '@/logger.js';
+import { hex, randomNonce } from '@/utils/crypto.js';
+import { now } from '@/utils/general.js';
 import {
   buildMessageRecordPayload,
   insertMessageRecords,
   isReconciliationInitiator,
-} from '../../utils/message.utils.js';
+} from '@/utils/message.js';
 import {
   publicKeyIsAllowedToBroadcast,
   publicKeyIsAllowedToRead,
-} from '../../utils/policy.utils.js';
+} from '@/utils/policy.js';
 import {
   computeDeliveredMessageId,
   createNegentropyContentCancelMessage,
   createNegentropyContentRequestMessage,
   createNegentropySyncMessage,
   verifyDeliveredMessage,
-} from '../../utils/protocol.utils.js';
+} from '@/utils/protocol';
+import type {
+  DeliveredMessage,
+  NegentropyRange,
+} from '@/utils/protocol';
 import {
   getSpace,
   getSpaceTopicHash,
   getTopicToSpaceMap,
-} from '../../utils/space.utils.js';
-import { NegentropyRole, NegentropySync } from './components/sync.js';
-import { MessageRequestScheduler } from './components/scheduler.js';
-import { MessageDeliveryTasks } from './components/delivery.js';
+} from '@/utils/space.js';
+import type { SpacePayload, SpaceWithWhitelists } from '@/utils/space.js';
+import type { Database } from '@/types/database.js';
+import type { PeerInfo, ProtocolMessage } from '@/protocols/base.js';
+import type { MuxSocket } from '@/managers/multiplexer.js';
+import type { MessageManager } from '@/managers/message.js';
+import type { SessionManager } from '@/managers/session.js';
+import type { SocketManager } from '@/managers/sockets.js';
+import { NegentropyRole, NegentropySync } from '@/managers/negentropy/components/sync.js';
+import type { NegentropyRoleValue } from '@/managers/negentropy/components/sync.js';
+import { MessageRequestScheduler } from '@/managers/negentropy/components/scheduler.js';
+import { MessageDeliveryTasks } from '@/managers/negentropy/components/delivery.js';
 
-const logger: any = createChild('NegentropySyncManager');
+const logger: Logger = createChild('NegentropySyncManager');
+
+/** Payload of a `NegentropySync` message. */
+export interface NegentropySyncPayload {
+  sessionId: string;
+  ranges: NegentropyRange[];
+}
+
+/** Payload of a `NegentropyContentRequest` message. */
+export interface NegentropyContentRequestPayload {
+  assignmentKey: string;
+  messageIds: string[];
+}
+
+/** Payload of a `NegentropyContentCancel` message. */
+export interface NegentropyContentCancelPayload {
+  assignmentKey: string;
+  messageIds?: string[] | null;
+}
+
+/** Payload of a `NegentropyContentDelivery` message. */
+export interface NegentropyContentDeliveryPayload {
+  assignmentKey: string;
+  content: DeliveredMessage;
+}
+
+/** One active reconciliation session between the local node and one peer. */
+export interface NegentropySession {
+  sync: NegentropySync;
+  sessionId: string;
+  peerPublicKey: string;
+  topic: string;
+  spaceId: number;
+  role: NegentropyRoleValue;
+  lastActivity: number;
+  lastSentNonce: string | null;
+}
+
+/** Parameters accepted by {@link NegentropySyncManager.createSession}. */
+export interface CreateSessionParams {
+  peerPublicKey: string;
+  topic: string;
+  spaceId: number;
+  role: NegentropyRoleValue;
+  sessionId: string;
+}
+
+/** Context of a `SpaceSync` event. */
+interface SpaceSyncEventContext {
+  info: PeerInfo;
+  message: ProtocolMessage<SpacePayload>;
+  action: string;
+}
+
+/** Context of a `Disconnect` event. */
+interface DisconnectEventContext {
+  publicKey: string;
+}
+
+/** Context of a `Reject` event. */
+interface RejectEventContext {
+  fromPublicKey: string;
+  linkedMessageNonce?: string;
+}
+
+/** Outcome of a content cancellation, for either side. */
+export interface NegentropyCancelResult {
+  role: 'provider' | 'requester' | null;
+  messageIds: string[];
+}
+
+/** Outcome of accepting a delivered message. */
+export interface NegentropyDeliveryResult {
+  messageId: string | null;
+  status: 'ignored' | 'refused' | 'forged' | 'stored' | 'duplicate';
+}
+
+/** Managers required by {@link NegentropySyncManager}. */
+export interface NegentropySyncManagerDependencies {
+  sessionManager: Pick<
+    SessionManager,
+    'getDatabase' | 'getCredentials' | 'getMessageConfig'
+  >;
+  socketManager: Pick<SocketManager, 'getConnectedSockets'>;
+  messageManager: Pick<MessageManager, 'sendMessageToSocket' | 'reject'>;
+}
 
 /**
  * Coordinates message-history reconciliation with every connected peer.
@@ -48,17 +147,31 @@ const logger: any = createChild('NegentropySyncManager');
  * Registered on the manager stack as `managers.sync`; protocol handlers only talk to this class.
  */
 export class NegentropySyncManager {
-  [key: string]: any;
+  emitter: EventEmitter;
+  sessionManager: NegentropySyncManagerDependencies['sessionManager'];
+  socketManager: NegentropySyncManagerDependencies['socketManager'];
+  messageManager: NegentropySyncManagerDependencies['messageManager'];
+  delivery: MessageDeliveryTasks;
+  /** `${peerPublicKey}:${topic}` -> session entry */
+  sessions: Map<string, NegentropySession>;
+  /** topic -> MessageRequestScheduler */
+  schedulers: Map<string, MessageRequestScheduler>;
+  heartbeatTimer: ReturnType<typeof setInterval> | null;
+  _heartbeatRunning: boolean;
+  _onSpaceSync: ((context: SpaceSyncEventContext) => void) | null;
+  _onDisconnect: ((context: DisconnectEventContext) => void) | null;
+  _onReject: ((context: RejectEventContext) => void) | null;
 
-  constructor(emitter: any, managers: any) {
+  constructor(
+    emitter: EventEmitter,
+    managers: NegentropySyncManagerDependencies,
+  ) {
     this.emitter = emitter;
     this.sessionManager = managers.sessionManager;
     this.socketManager = managers.socketManager;
     this.messageManager = managers.messageManager;
 
-    /** `${peerPublicKey}:${topic}` -> session entry */
     this.sessions = new Map();
-    /** topic -> MessageRequestScheduler */
     this.schedulers = new Map();
     /** serves message contents requested by other peers */
     this.delivery = new MessageDeliveryTasks({
@@ -74,8 +187,8 @@ export class NegentropySyncManager {
     this._onReject = null;
   }
 
-  get db() {
-    return this.sessionManager.getDatabase().db;
+  get db(): Database {
+    return this.sessionManager.getDatabase().db!;
   }
 
   get credentials() {
@@ -94,10 +207,11 @@ export class NegentropySyncManager {
    * Starts listening to space and connection events.
    */
   async init() {
-    this._onSpaceSync = (context: any) =>
+    this._onSpaceSync = (context: SpaceSyncEventContext) =>
       this.onSpaceSync(context).catch((error: unknown) => logger.warn(error));
-    this._onDisconnect = (context: any) => this.onDisconnect(context);
-    this._onReject = (context: any) => this.onReject(context);
+    this._onDisconnect = (context: DisconnectEventContext) =>
+      this.onDisconnect(context);
+    this._onReject = (context: RejectEventContext) => this.onReject(context);
 
     this.emitter.on(EVENTS.SpaceSync, this._onSpaceSync);
     this.emitter.on(EVENTS.Disconnect, this._onDisconnect);
@@ -121,12 +235,17 @@ export class NegentropySyncManager {
 
     if (this._onSpaceSync) {
       this.emitter.off(EVENTS.SpaceSync, this._onSpaceSync);
-      this.emitter.off(EVENTS.Disconnect, this._onDisconnect);
-      this.emitter.off(EVENTS.Reject, this._onReject);
-      this._onSpaceSync = null;
-      this._onDisconnect = null;
-      this._onReject = null;
     }
+    if (this._onDisconnect) {
+      this.emitter.off(EVENTS.Disconnect, this._onDisconnect);
+    }
+    if (this._onReject) {
+      this.emitter.off(EVENTS.Reject, this._onReject);
+    }
+
+    this._onSpaceSync = null;
+    this._onDisconnect = null;
+    this._onReject = null;
 
     this.delivery.stop();
     this.sessions.clear();
@@ -148,9 +267,11 @@ export class NegentropySyncManager {
    * Returns (and lazily creates) the request scheduler of a topic.
    * @param topic
    * @returns */
-  getScheduler(topic: string) {
-    if (!this.schedulers.has(topic)) {
-      const scheduler = new MessageRequestScheduler({
+  getScheduler(topic: string): MessageRequestScheduler {
+    let scheduler = this.schedulers.get(topic);
+
+    if (!scheduler) {
+      scheduler = new MessageRequestScheduler({
         sessionManager: this.sessionManager,
         topic: topic,
         request: (
@@ -166,7 +287,7 @@ export class NegentropySyncManager {
       this.schedulers.set(topic, scheduler);
     }
 
-    return this.schedulers.get(topic);
+    return scheduler;
   }
 
   /**
@@ -203,7 +324,7 @@ export class NegentropySyncManager {
    * @param context.message - The SpaceSync message (payload is the space).
    * @param context.action - SPACE_SYNC_STATES value.
    */
-  async onSpaceSync({ info, message, action }: any) {
+  async onSpaceSync({ info, message, action }: SpaceSyncEventContext) {
     const peerPublicKey = hex(info.publicKey);
     const topic = getSpaceTopicHash(message.payload);
     const { publicKey } = this.credentials;
@@ -213,7 +334,7 @@ export class NegentropySyncManager {
 
     if (
       !isFirstEncounter &&
-      !isReconciliationInitiator(topic, publicKey, peerPublicKey)
+      !isReconciliationInitiator(topic, publicKey!, peerPublicKey)
     ) {
       return;
     }
@@ -227,16 +348,19 @@ export class NegentropySyncManager {
    * @param topic
    * @returns The session entry, or null if the session cannot start.
    */
-  async startSession(peerPublicKey: string, topic: string) {
+  async startSession(
+    peerPublicKey: string,
+    topic: string,
+  ): Promise<NegentropySession | null> {
     const key = NegentropySyncManager.sessionKey(peerPublicKey, topic);
-    if (this.sessions.has(key)) return this.sessions.get(key);
+    if (this.sessions.has(key)) return this.sessions.get(key)!;
 
     const resolved = await this.resolveSpace(topic);
     if (!resolved) return null;
     if (!publicKeyIsAllowedToRead(peerPublicKey, resolved.space)) return null;
 
     // re-check, another trigger may have started the session meanwhile
-    if (this.sessions.has(key)) return this.sessions.get(key);
+    if (this.sessions.has(key)) return this.sessions.get(key)!;
 
     const session = this.createSession({
       peerPublicKey,
@@ -249,12 +373,15 @@ export class NegentropySyncManager {
     try {
       const ranges = await session.sync.initiate();
       await this.send(session, ranges);
-    } catch (error) {
-      logger.warn('Failed to initiate reconciliation', {
-        peerPublicKey,
-        topic,
-        error,
-      });
+    } catch (error: unknown) {
+      logger.warn(
+        {
+          peerPublicKey,
+          topic,
+          error,
+        },
+        'Failed to initiate reconciliation',
+      );
       this.dropSession(session);
       return null;
     }
@@ -269,19 +396,24 @@ export class NegentropySyncManager {
    * @param message - NegentropySync message.
    * @param spaceId - Local id of the space.
    */
-  async handleMessage(socket: any, message: any, spaceId: number) {
+  async handleMessage(
+    socket: MuxSocket,
+    message: ProtocolMessage<NegentropySyncPayload>,
+    spaceId: number,
+  ) {
     const peerPublicKey = message.publicKey;
     const { topic } = message;
     const { sessionId, ranges } = message.payload;
 
-    let session = this.getSession(peerPublicKey, topic);
+    let session: NegentropySession | null =
+      this.getSession(peerPublicKey, topic) ?? null;
 
     if (session && session.sessionId !== sessionId) {
       const isOwnActiveSession =
         session.role === NegentropyRole.INITIATOR && !session.sync.isDone;
       const keepOwnSession = isReconciliationInitiator(
         topic,
-        this.credentials.publicKey,
+        this.credentials.publicKey!,
         peerPublicKey,
       );
 
@@ -315,11 +447,11 @@ export class NegentropySyncManager {
 
     session.lastActivity = now();
 
-    let reply = null;
+    let reply: NegentropyRange[] | null = null;
     try {
       reply = await session.sync.reconcile(ranges);
-    } catch (error) {
-      logger.warn('Reconciliation failed', { peerPublicKey, topic, error });
+    } catch (error: unknown) {
+      logger.warn({ peerPublicKey, topic, error }, 'Reconciliation failed');
       this.dropSession(session);
       await this.messageManager.reject(
         socket,
@@ -342,7 +474,7 @@ export class NegentropySyncManager {
    * Registers the finished session's peer as provider of the missing messages.
    * @param session
    */
-  async complete(session: any) {
+  async complete(session: NegentropySession) {
     const need = await session.sync.resolveNeeds();
     const scheduler = this.getScheduler(session.topic);
 
@@ -367,7 +499,11 @@ export class NegentropySyncManager {
    * @param message - NegentropyContentRequest message.
    * @param spaceId - Local id of the space.
    * @returns */
-  serveContentRequest(socket: any, message: any, spaceId: number) {
+  serveContentRequest(
+    socket: MuxSocket,
+    message: ProtocolMessage<NegentropyContentRequestPayload>,
+    spaceId: number,
+  ) {
     const { assignmentKey, messageIds } = message.payload;
 
     return this.delivery.start({
@@ -387,7 +523,9 @@ export class NegentropySyncManager {
    * Assignment keys are random, so a key matches at most one side.
    * @param message - NegentropyContentCancel message.
    * @returns */
-  handleContentCancel(message: any) {
+  handleContentCancel(
+    message: ProtocolMessage<NegentropyContentCancelPayload>,
+  ): NegentropyCancelResult {
     const peerPublicKey = message.publicKey;
     const { topic } = message;
     const { assignmentKey, messageIds = null } = message.payload;
@@ -426,7 +564,11 @@ export class NegentropySyncManager {
    * @param spaceId - Local id of the space.
    * @param space - Local space record.
    * @returns */
-  async acceptContentDelivery(message: any, spaceId: number, space: any) {
+  async acceptContentDelivery(
+    message: ProtocolMessage<NegentropyContentDeliveryPayload>,
+    spaceId: number,
+    space: SpaceWithWhitelists,
+  ): Promise<NegentropyDeliveryResult> {
     const peerPublicKey = message.publicKey;
     const { topic } = message;
     const { assignmentKey, content } = message.payload;
@@ -448,10 +590,10 @@ export class NegentropySyncManager {
 
     if (!(await verifyDeliveredMessage(topic, content))) {
       if (scheduler.getAssignment(peerPublicKey, assignmentKey)) {
-        logger.warn('Provider delivered a message with an invalid signature', {
-          peerPublicKey,
-          topic,
-        });
+        logger.warn(
+          { peerPublicKey, topic },
+          'Provider delivered a message with an invalid signature',
+        );
         scheduler.releaseProvider(peerPublicKey, {
           penalize: true,
           notify: true,
@@ -469,7 +611,7 @@ export class NegentropySyncManager {
         timestamp: content.timestamp,
         nonce: content.nonce,
         signature: content.signature,
-        payload: content.payload,
+        payload: content.canonicalPayload,
       },
       spaceId,
       senderPublicKey: peerPublicKey,
@@ -501,7 +643,7 @@ export class NegentropySyncManager {
    * reassigns its requests.
    * @param context - Disconnect context.
    */
-  onDisconnect({ publicKey }: any) {
+  onDisconnect({ publicKey }: DisconnectEventContext) {
     for (const session of [...this.sessions.values()]) {
       if (session.peerPublicKey === publicKey) this.dropSession(session);
     }
@@ -518,7 +660,7 @@ export class NegentropySyncManager {
    * `Reject` event handler: a peer refused our last session message.
    * @param context - Rejection context.
    */
-  onReject({ fromPublicKey, linkedMessageNonce }: any) {
+  onReject({ fromPublicKey, linkedMessageNonce }: RejectEventContext) {
     for (const session of [...this.sessions.values()]) {
       if (
         session.peerPublicKey === fromPublicKey &&
@@ -541,10 +683,13 @@ export class NegentropySyncManager {
 
       for (const session of [...this.sessions.values()]) {
         if (!session.sync.isDone && session.lastActivity <= idleBefore) {
-          logger.warn('Reconciliation session timed out', {
-            peerPublicKey: session.peerPublicKey,
-            topic: session.topic,
-          });
+          logger.warn(
+            {
+              peerPublicKey: session.peerPublicKey,
+              topic: session.topic,
+            },
+            'Reconciliation session timed out',
+          );
           this.dropSession(session);
         }
       }
@@ -553,7 +698,7 @@ export class NegentropySyncManager {
         scheduler.reclaimStalled();
         scheduler.assign();
       }
-    } catch (error) {
+    } catch (error: unknown) {
       logger.warn(error);
     } finally {
       this._heartbeatRunning = false;
@@ -561,8 +706,14 @@ export class NegentropySyncManager {
   }
 
   /** @private */
-  createSession({ peerPublicKey, topic, spaceId, role, sessionId }: any) {
-    const session = {
+  createSession({
+    peerPublicKey,
+    topic,
+    spaceId,
+    role,
+    sessionId,
+  }: CreateSessionParams): NegentropySession {
+    const session: NegentropySession = {
       sync: new NegentropySync({
         session: this.sessionManager,
         spaceId,
@@ -587,7 +738,7 @@ export class NegentropySyncManager {
   }
 
   /** @private */
-  dropSession(session: any) {
+  dropSession(session: NegentropySession) {
     const key = NegentropySyncManager.sessionKey(
       session.peerPublicKey,
       session.topic,
@@ -619,11 +770,11 @@ export class NegentropySyncManager {
       topic,
       assignmentKey,
       messageIds,
-      publicKey: credentials.publicKey,
-      secretKey: credentials.secretKey,
+      publicKey: credentials.publicKey!,
+      secretKey: credentials.secretKey!,
     });
 
-    await this.messageManager.sendMessageToSocket(message, sockets[0]);
+    await this.messageManager.sendMessageToSocket(message, sockets[0]!);
   }
 
   /**
@@ -644,18 +795,18 @@ export class NegentropySyncManager {
     const message = await createNegentropyContentCancelMessage({
       topic,
       assignmentKey,
-      publicKey: credentials.publicKey,
-      secretKey: credentials.secretKey,
+      publicKey: credentials.publicKey!,
+      secretKey: credentials.secretKey!,
     });
 
-    await this.messageManager.sendMessageToSocket(message, sockets[0]);
+    await this.messageManager.sendMessageToSocket(message, sockets[0]!);
   }
 
   /**
    * Sends the session ranges to the peer.
    * @private
    */
-  async send(session: any, ranges: any[]) {
+  async send(session: NegentropySession, ranges: NegentropyRange[]) {
     const sockets = this.socketManager.getConnectedSockets({
       peers: [session.peerPublicKey],
     });
@@ -668,13 +819,13 @@ export class NegentropySyncManager {
       topic: session.topic,
       sessionId: session.sessionId,
       ranges,
-      publicKey,
-      secretKey,
+      publicKey: publicKey!,
+      secretKey: secretKey!,
     });
 
     session.lastSentNonce = message.nonce;
     session.lastActivity = now();
 
-    await this.messageManager.sendMessageToSocket(message, sockets[0]);
+    await this.messageManager.sendMessageToSocket(message, sockets[0]!);
   }
 }

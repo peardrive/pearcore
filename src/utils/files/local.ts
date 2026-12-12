@@ -3,28 +3,28 @@ import fs from 'fs/promises';
 import chokidar from 'chokidar';
 import { eq, and } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { DEFAULT_CHUNK_SIZE } from '../../constants/global.constants.js';
-import { getSpace } from '../space.utils.js';
-import { now } from '../general.utils.js';
+import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
+import { getSpace } from '@/utils/space.js';
+import { now } from '@/utils/general.js';
 import {
   downloadRecord,
   fileIndex,
   fileRegistry,
-} from '../../database/schemas/file.schema.js';
+} from '@/database/schemas/file.js';
 import {
   createDirectory,
   createEmptyFile,
   fileExists,
   openFile,
-} from '../system.utils.js';
+} from '@/utils/system.js';
 import {
   getFileMetaHash,
   getFileMetaHashFromSource,
   getSpaceFilenameFromSource,
   getSpacePathFromSource,
-} from './metadata.js';
-import type { Database } from '../../types/database.js';
-import type { SpaceWithWhitelists } from '../space.utils.js';
+} from '@/utils/files/metadata.js';
+import type { Database } from '@/types/database.js';
+import type { SpaceWithWhitelists } from '@/utils/space.js';
 
 export type FileRegistryRecord = typeof fileRegistry.$inferSelect;
 export type DownloadRecord = typeof downloadRecord.$inferSelect;

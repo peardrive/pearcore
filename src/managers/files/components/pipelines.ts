@@ -1,5 +1,5 @@
 import type { FileHandle } from 'fs/promises';
-import { closeFile, openFile, readFile } from '../../../utils/system.utils.js';
+import { closeFile, openFile, readFile } from '@/utils/system.js';
 
 /** Access direction of a file pipeline. */
 export type FilePipelineMode = 'read' | 'write';

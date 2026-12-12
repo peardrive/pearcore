@@ -1,22 +1,59 @@
-import { createChild } from '../../logger.js';
-import { listDownloadRecords, deleteFileRecord } from '../../utils/files/index.js';
-import { parseFilePath } from '../../utils/parsers.utils.js';
-import { hex, randomNonce } from '../../utils/crypto.utils.js';
-import { FileEventBroadcaster } from './components/events.js';
-import { LocalFileRegistry } from './components/registry.js';
-import { SpaceDownloadTask } from './components/download.js';
-import { FilePipelineManager } from './components/pipelines.js';
-import { FileContentDeliveryManager } from './components/delivery.js';
-import { LocalFileWatcher } from './components/watcher.js';
-import type { CooldownStatus } from './components/indexing/index.js';
+import type { EventEmitter } from 'node:events';
+import { createChild } from '@/logger.js';
+import {
+  listDownloadRecords,
+  deleteFileRecord,
+  type SpaceFileAddInput,
+  type SpaceFileDiffInput,
+  type SpaceFileList,
+  type SpaceFileListInput,
+  type SpaceFileMap,
+  type SpaceFilePeerRecord,
+  type SpaceFileQueryRecord,
+  type SpaceFileRecordTuple,
+  type SpaceFileRemoveInput,
+} from '@/utils/files';
+import { entries, getErrorMessage } from '@/utils/general.js';
+import { parseFilePath } from '@/utils/parsers.js';
+import { hex, randomNonce } from '@/utils/crypto.js';
+import type { SpaceRecord } from '@/utils/space.js';
+import type { Database } from '@/types/database.js';
+import type { SessionManager } from '@/managers/session.js';
+import type { SocketManager } from '@/managers/sockets.js';
+import type { MessageManager } from '@/managers/message.js';
+import type { ConnectionManager } from '@/managers/connection.js';
+import type {
+  MuxConnectionInfo,
+  MuxManager,
+  MuxSocket,
+} from '@/managers/multiplexer.js';
+import { FileEventBroadcaster } from '@/managers/files/components/events.js';
+import { LocalFileRegistry } from '@/managers/files/components/registry.js';
+import { SpaceDownloadTask } from '@/managers/files/components/download.js';
+import { FilePipelineManager } from '@/managers/files/components/pipelines.js';
+import {
+  FileContentDeliveryManager,
+  type DeliveryTaskParams,
+} from '@/managers/files/components/delivery.js';
+import { LocalFileWatcher } from '@/managers/files/components/watcher.js';
+import type { ProgressTracker } from '@/managers/files/components/progress.js';
+import type { CooldownStatus } from '@/managers/files/components/indexing';
 
 const logger = createChild('FileManager');
-const entries = (value: any): Array<[string, any]> => Object.entries(value);
+
+/** Managers required by {@link SpaceFileListManager}. */
+export interface SpaceFileListManagerDependencies {
+  sessionManager: Pick<SessionManager, 'getCredentials'>;
+}
 
 export class SpaceFileListManager {
-  [key: string]: any;
+  private sessionManager: SpaceFileListManagerDependencies['sessionManager'];
+  private spaceFileMap: SpaceFileMap;
 
-  constructor(emitter: any, managers: any) {
+  constructor(
+    _emitter: EventEmitter,
+    managers: SpaceFileListManagerDependencies,
+  ) {
     this.sessionManager = managers.sessionManager;
 
     this.spaceFileMap = {};
@@ -27,7 +64,7 @@ export class SpaceFileListManager {
    * @param topic - Space topic hash.
    * @returns The space file list, or an empty object when unknown.
    */
-  get(topic: string): any {
+  get(topic: string): SpaceFileList {
     return this.spaceFileMap[topic] || {};
   }
 
@@ -40,8 +77,8 @@ export class SpaceFileListManager {
    * @param spaceFiles - Space file list.
    * @returns Flat array of file entries.
    */
-  convertListToStack(spaceFiles: any): any[] {
-    const stack: any[] = [];
+  convertListToStack(spaceFiles: SpaceFileList): SpaceFileRecordTuple[] {
+    const stack: SpaceFileRecordTuple[] = [];
 
     for (const [filepath, variants] of entries(spaceFiles)) {
       for (const [rootHash, variant] of entries(variants)) {
@@ -62,8 +99,8 @@ export class SpaceFileListManager {
    * @param stack - File entries to convert.
    * @returns File list keyed by path and root hash.
    */
-  convertStackToList(stack: any[]): any {
-    const fileList: any = {};
+  convertStackToList(stack: SpaceFileRecordTuple[]): SpaceFileList {
+    const fileList: SpaceFileList = {};
 
     for (const entry of stack) {
       const [filepath, publicKey, timestamp, rootHash, signature] = entry;
@@ -93,18 +130,21 @@ export class SpaceFileListManager {
    * @param filter - Predicate applied to each record.
    * @returns Filtered copy of the space file list.
    */
-  query(topic: string, filter: (record: any) => boolean): any {
+  query(
+    topic: string,
+    filter: (record: SpaceFileQueryRecord) => boolean,
+  ): SpaceFileList {
     const spaceFiles = this.spaceFileMap[topic];
     if (!spaceFiles) return {};
 
-    const result: any = {};
+    const result: SpaceFileList = {};
 
     for (const [path, variants] of entries(spaceFiles)) {
       for (const [rootHash, variant] of entries(variants)) {
         const peers = variant.peers || {};
 
         for (const [publicKey, info] of entries(peers)) {
-          const record = {
+          const record: SpaceFileQueryRecord = {
             topic,
             path,
             rootHash,
@@ -142,7 +182,7 @@ export class SpaceFileListManager {
    * @param context.publicKey - Peer publicKey
    * @param context.timestamp - File's action event timestamp
    */
-  add(context: any) {
+  add(context: SpaceFileAddInput) {
     const { topic, path, rootHash, publicKey, timestamp, signature } = context;
 
     // get space file list, create object map if not exists
@@ -207,7 +247,7 @@ export class SpaceFileListManager {
    * @param context.path - Space file path.
    * @param context.publicKey - Peer publicKey.
    */
-  remove(context: any) {
+  remove(context: SpaceFileRemoveInput) {
     const { topic, path, publicKey } = context;
     const spaceFiles = this.spaceFileMap[topic];
     if (!spaceFiles) return;
@@ -246,7 +286,7 @@ export class SpaceFileListManager {
    * @param context.topic - Space topic hash.
    * @param context.fileList - External space file list for merge.
    */
-  merge(context: any) {
+  merge(context: SpaceFileListInput) {
     const { topic, fileList } = context;
     const { publicKey: localPublicKey } = this.sessionManager.getCredentials();
 
@@ -273,13 +313,13 @@ export class SpaceFileListManager {
     }
   }
 
-  diff(context: any): any {
+  diff(context: SpaceFileDiffInput): SpaceFileList {
     const { topic, fileList, mode = 'add' } = context;
     const { publicKey: localPublicKey } = this.sessionManager.getCredentials();
 
     const localSpace = this.spaceFileMap[topic] || {};
 
-    const diffResult: any = {};
+    const diffResult: SpaceFileList = {};
 
     for (const [path, remoteVariants] of entries(fileList)) {
       const localPath = localSpace[path];
@@ -288,13 +328,13 @@ export class SpaceFileListManager {
         const localVariant = localPath?.[rootHash];
         const remotePeers = remoteVariant.peers || {};
 
-        const relevantPeers: any = {};
+        const relevantPeers: Record<string, SpaceFilePeerRecord> = {};
 
         for (const [publicKey, remoteInfo] of entries(remotePeers)) {
           if (publicKey === localPublicKey) continue;
 
           const localPeerInfo = localVariant?.peers?.[publicKey];
-          const localTimestamp = localPeerInfo?.timestamp ?? null;
+          const localTimestamp = localPeerInfo?.timestamp ?? 0;
 
           if (mode === 'add') {
             // include only if peer is missing or remote timestamp is newer
@@ -324,10 +364,58 @@ export class SpaceFileListManager {
   }
 }
 
-export class SpaceFileManager {
-  [key: string]: any;
+/** Options accepted by {@link SpaceFileManager.addLocalFile}. */
+export interface AddLocalFileOptions {
+  onIndexingStart?: (tracker: ProgressTracker) => void;
+  onComplete?: (registryId: number) => void;
+  onError?: (error: unknown) => void;
+}
 
-  constructor(emitter: any, managers: any) {
+/** Managers required by {@link SpaceFileManager}. */
+export interface SpaceFileManagerDependencies {
+  sessionManager: Pick<
+    SessionManager,
+    | 'getDatabase'
+    | 'getCredentials'
+    | 'session'
+    | 'getAccount'
+    | 'getDownloadConfig'
+  >;
+  socketManager: Pick<
+    SocketManager,
+    'getConnectedSockets' | 'getPeerKeys'
+  >;
+  messageManager: Pick<
+    MessageManager,
+    'sendMessageToSocket' | 'broadcastMessageToSockets'
+  >;
+  connectionManager: Pick<ConnectionManager, 'connectWith'>;
+  muxManager: Pick<MuxManager, 'send'>;
+  spaceFileListManager: SpaceFileListManager;
+}
+
+export class SpaceFileManager {
+  private emitter: EventEmitter;
+  private sessionManager: SpaceFileManagerDependencies['sessionManager'];
+  private socketManager: SpaceFileManagerDependencies['socketManager'];
+  private messageManager: SpaceFileManagerDependencies['messageManager'];
+  private connectionManager: SpaceFileManagerDependencies['connectionManager'];
+  private muxManager: SpaceFileManagerDependencies['muxManager'];
+  private spaceFileListManager: SpaceFileListManager;
+
+  private pipelines: FilePipelineManager;
+  private fileWatcher: LocalFileWatcher;
+  private deliveryManager: FileContentDeliveryManager;
+  private fileEventBroadcaster: FileEventBroadcaster;
+  private localFileRegistry: LocalFileRegistry;
+
+  /** Active download tasks, keyed by download key. */
+  private downloadTasks: Map<string, SpaceDownloadTask>;
+
+  constructor(
+    emitter: EventEmitter,
+    managers: SpaceFileManagerDependencies,
+  ) {
     this.emitter = emitter;
     this.sessionManager = managers.sessionManager;
     this.socketManager = managers.socketManager;
@@ -364,12 +452,11 @@ export class SpaceFileManager {
       fileWatcher: this.fileWatcher,
     });
 
-    // key -> download task instance
     this.downloadTasks = new Map();
   }
 
-  get db() {
-    return this.sessionManager.getDatabase().db;
+  get db(): Database {
+    return this.sessionManager.getDatabase().db!;
   }
 
   /**
@@ -389,7 +476,6 @@ export class SpaceFileManager {
       messageManager: this.messageManager,
       socketManager: this.socketManager,
       connectionManager: this.connectionManager,
-      fileEventBroadcaster: this.fileEventBroadcaster,
       pipelines: this.pipelines,
     });
 
@@ -409,7 +495,7 @@ export class SpaceFileManager {
    * Creates a new file-content delivery task.
    * @param params - Delivery task parameters.
    */
-  async createDeliveryTask(params: any) {
+  async createDeliveryTask(params: DeliveryTaskParams) {
     return await this.deliveryManager.createTask(params);
   }
 
@@ -448,13 +534,19 @@ export class SpaceFileManager {
       try {
         await spaceDownloadTask.setRecord(task);
         await spaceDownloadTask.start();
-      } catch (err: any) {
+      } catch (error: unknown) {
         this.downloadTasks.delete(downloadKey);
-        logger.warn({ err: err?.message, registryId: task.registryId }, 'dropped a download that cannot resume');
+        logger.warn(
+          { err: getErrorMessage(error), registryId: task.registryId },
+          'dropped a download that cannot resume',
+        );
         try {
           await deleteFileRecord(this.db, task.registryId);
-        } catch (e: any) {
-          logger.warn({ err: e?.message, registryId: task.registryId }, 'could not remove the dropped download');
+        } catch (error: unknown) {
+          logger.warn(
+            { err: getErrorMessage(error), registryId: task.registryId },
+            'could not remove the dropped download',
+          );
         }
       }
     }
@@ -472,10 +564,10 @@ export class SpaceFileManager {
    * @param options.onComplete - optional callback to trigger when the indexing completed locally.
    */
   async addLocalFile(
-    space: any,
+    space: SpaceRecord,
     spaceFilePath: string,
     fileSourcePath: string,
-    options: any,
+    options: AddLocalFileOptions,
   ) {
     const parsed = parseFilePath(spaceFilePath);
 
@@ -508,7 +600,7 @@ export class SpaceFileManager {
    * @param finalDestination - Final local destination path for the downloaded file.
    */
   async download(
-    space: any,
+    space: SpaceRecord,
     spaceFilePath: string,
     rootHash: string,
     finalDestination: string,
@@ -592,7 +684,11 @@ export class SpaceFileManager {
    * @param data - Framed stream data.
    * @param info - Stream metadata.
    */
-  async handleIncomingStream(socket: any, data: Buffer, info: any) {
+  async handleIncomingStream(
+    _socket: MuxSocket,
+    data: Buffer,
+    info: MuxConnectionInfo,
+  ) {
     const keyLength = 12; // 12 bytes
     const keyBuffer = data.subarray(0, keyLength);
     const keyHex = hex(keyBuffer);

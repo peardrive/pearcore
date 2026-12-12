@@ -1,17 +1,17 @@
 import { EventEmitter } from 'node:events';
-import { SocketManager } from './sockets.manager.js';
-import { SessionManager } from './session.manager.js';
-import { MessageManager } from './message.manager.js';
-import { ProtocolMapFactory } from '../protocols/map.js';
-import { ThrottleManager } from './throttle.manager.js';
-import { ConnectionManager } from './connection.manager.js';
-import { MuxManager, FrameTypes } from './multiplexer.manager.js';
+import { SocketManager } from '@/managers/sockets.js';
+import { SessionManager } from '@/managers/session.js';
+import { MessageManager } from '@/managers/message.js';
+import { ProtocolMapFactory } from '@/protocols/map.js';
+import { ThrottleManager } from '@/managers/throttle.js';
+import { ConnectionManager } from '@/managers/connection.js';
+import { MuxManager, FrameTypes } from '@/managers/multiplexer.js';
 import {
   SpaceFileListManager,
   SpaceFileManager,
-} from './files/files.manager.js';
-import { NegentropySyncManager } from './negentropy/negentropy.manager.js';
-import type { PeerNetworkFactory } from '../types/peer-network.js';
+} from '@/managers/files/files.js';
+import { NegentropySyncManager } from '@/managers/negentropy/negentropy.js';
+import type { PeerNetworkFactory } from '@/types/peer-network.js';
 
 export interface ManagerOptions {
   /**
@@ -22,7 +22,7 @@ export interface ManagerOptions {
 }
 
 export function initializeManagers(
-  emitter: any = new EventEmitter(),
+  emitter: EventEmitter = new EventEmitter(),
   options: ManagerOptions = {},
 ) {
   const sessionManager = new SessionManager();
@@ -42,7 +42,6 @@ export function initializeManagers(
     sessionManager,
     throttleManager,
     muxManager,
-    spaceFileListManager,
   });
 
   const connectionManager = new ConnectionManager(emitter, {

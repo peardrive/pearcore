@@ -1,11 +1,35 @@
-import { isNumber } from '../../../utils/general.utils.js';
-import { updateDownloadRecord } from '../../../utils/files/index.js';
+import type { FileHandle } from 'node:fs/promises';
+import { isNumber } from '@/utils/general.js';
+import { updateDownloadRecord } from '@/utils/files';
+import type { Database } from '@/types/database.js';
+
+/** Construction input for {@link SequentialWriter}. */
+export interface SequentialWriterOptions {
+  db: Database;
+  nextExpectedLeaf?: number;
+  registryId?: number | null;
+  fileHandler?: FileHandle | null;
+  leafCount?: number | null;
+}
+
+/** State required before leaves can be written. */
+export interface SequentialWriterOpenOptions {
+  registryId: number;
+  fileHandler: FileHandle;
+  leafCount: number;
+}
+
+/** Outcome of flushing the staged leaf buffer. */
+export type SequentialWriterFlushResult =
+  | { status: 'complete' }
+  | { status: 'progress' }
+  | { status: 'idle' };
 
 export class SequentialWriter {
-  private db: any;
+  private db: Database;
   private nextExpectedLeaf: number;
   private registryId: number | null;
-  private fileHandler: any;
+  fileHandler: FileHandle | null;
   private leafCount: number | null;
   private buffer: Map<number, Buffer>;
 
@@ -15,13 +39,7 @@ export class SequentialWriter {
     registryId,
     fileHandler,
     leafCount,
-  }: {
-    db: any;
-    nextExpectedLeaf?: number;
-    registryId?: number | null;
-    fileHandler?: any;
-    leafCount?: number | null;
-  }) {
+  }: SequentialWriterOptions) {
     this.db = db;
     this.nextExpectedLeaf = nextExpectedLeaf || 0;
     this.registryId = registryId || null;
@@ -31,11 +49,7 @@ export class SequentialWriter {
     this.buffer = new Map();
   }
 
-  open({registryId, fileHandler, leafCount }: {
-    registryId: number;
-    fileHandler: any;
-    leafCount: number;
-  }) {
+  open({ registryId, fileHandler, leafCount }: SequentialWriterOpenOptions) {
     this.registryId = registryId;
     this.fileHandler = fileHandler;
     this.leafCount = leafCount;
@@ -73,7 +87,7 @@ export class SequentialWriter {
    * @returns `complete` when the last leaf was written, `progress` when leaves
    * were written, or `idle` when nothing was ready.
    */
-  async flush() {
+  async flush(): Promise<SequentialWriterFlushResult> {
     let wrote = false;
 
     while (this.buffer.has(this.nextExpectedLeaf)) {
@@ -84,7 +98,7 @@ export class SequentialWriter {
         registryId: this.registryId!,
         leafIndex: this.nextExpectedLeaf,
         leafContent: chunk!,
-        fileHandler: this.fileHandler,
+        fileHandler: this.fileHandler!,
       });
 
       this.nextExpectedLeaf++;
@@ -92,7 +106,7 @@ export class SequentialWriter {
     }
 
     if (this.nextExpectedLeaf >= this.leafCount!) return { status: 'complete' };
-    return wrote ? { status: 'progress' } : { status: 'idle' };
+    return { status: wrote ? 'progress' : 'idle' };
   }
 
   async close(): Promise<void> {

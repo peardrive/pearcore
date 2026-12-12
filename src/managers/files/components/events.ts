@@ -1,45 +1,74 @@
-import * as EVENTS from '../../../constants/events.constants.js';
-import { getSpace, getSpaceToTopicMap } from '../../../utils/space.utils.js';
-import { createSpaceFileEventMessage } from '../../../utils/protocol.utils.js';
-import { publicKeyIsAllowedToRead } from '../../../utils/policy.utils.js';
-import type { SignedSpaceFileRecord } from '../../../utils/protocol.utils.js';
+import type { EventEmitter } from 'node:events';
+import * as EVENTS from '@/constants/events.js';
+import { getSpace, getSpaceToTopicMap } from '@/utils/space.js';
+import { createSpaceFileEventMessage } from '@/utils/protocol';
+import type { SignedSpaceFileRecord } from '@/utils/protocol';
+import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
+import type { SpaceFileRecordTuple } from '@/utils/files';
+import type { Database } from '@/types/database.js';
+import type { SessionManager } from '@/managers/session.js';
+import type { SocketManager } from '@/managers/sockets.js';
+import type { MessageManager } from '@/managers/message.js';
+
+export type SpaceFileEventMode = 'add' | 'remove';
+
+/** Tuple broadcast as one file-event entry. */
+export type SpaceFileEventEntry = SpaceFileRecordTuple;
+
+/** Managers required by {@link FileEventBroadcaster}. */
+export interface FileEventBroadcasterDependencies {
+  sessionManager: Pick<
+    SessionManager,
+    'getDatabase' | 'getCredentials' | 'session'
+  >;
+  socketManager: Pick<SocketManager, 'getPeerKeys' | 'getConnectedSockets'>;
+  messageManager: Pick<MessageManager, 'broadcastMessageToSockets'>;
+}
 
 export class FileEventBroadcaster {
-  private sessionManager: any;
-  private socketManager: any;
-  private messageManager: any;
-  private stack: Map<string, Record<string, any[]>>;
+  private sessionManager: FileEventBroadcasterDependencies['sessionManager'];
+  private socketManager: FileEventBroadcasterDependencies['socketManager'];
+  private messageManager: FileEventBroadcasterDependencies['messageManager'];
+  /** topic -> { add: [event stack], remove: [event stack] } */
+  private stack: Map<string, Record<SpaceFileEventMode, SpaceFileEventEntry[]>>;
   private timer: ReturnType<typeof setTimeout> | null;
 
   constructor(
-    _emitter: any,
+    _emitter: EventEmitter,
     {
       sessionManager,
       socketManager,
       messageManager,
-    }: {
-      sessionManager: any;
-      socketManager: any;
-      messageManager: any;
-    },
+    }: FileEventBroadcasterDependencies,
   ) {
     this.sessionManager = sessionManager;
     this.socketManager = socketManager;
     this.messageManager = messageManager;
 
-    // topic -> { add: [event stack], remove: [event stack] }
     this.stack = new Map();
     this.timer = null;
   }
 
-  get broadcastThrottleTime() {
+  get broadcastThrottleTime(): number {
     return (
-      this.sessionManager.session.get('files.broadcastThrottleTime') ?? 1000
+      this.sessionManager.session.get<number>('files.broadcastThrottleTime') ??
+      1000
     );
   }
 
-  get db() {
-    return this.sessionManager.getDatabase().db;
+  get db(): Database {
+    return this.sessionManager.getDatabase().db!;
+  }
+
+  /** Local credentials, validated before signing a message. */
+  private get credentials(): { publicKey: string; secretKey: string } {
+    const { publicKey, secretKey } = this.sessionManager.getCredentials();
+
+    if (!publicKey || !secretKey) {
+      throw new Error('Missing credentials for FileEventBroadcaster');
+    }
+
+    return { publicKey, secretKey };
   }
 
   /**
@@ -61,7 +90,7 @@ export class FileEventBroadcaster {
    * @param mode - Exactly one of EVENTS.SpaceFileEventOptions values.
    * @param params - The signed record; only its fields are broadcast.
    */
-  add(mode: 'add' | 'remove', params: SignedSpaceFileRecord) {
+  add(mode: SpaceFileEventMode, params: SignedSpaceFileRecord) {
     const { topic, path, publicKey, timestamp, rootHash, signature } = params;
 
     if (!Object.values(EVENTS.SpaceFileEventOptions).includes(mode)) {
@@ -100,7 +129,7 @@ export class FileEventBroadcaster {
   async broadcast() {
     if (this.stack.size === 0) return;
 
-    const { publicKey, secretKey } = this.sessionManager.getCredentials();
+    const { publicKey, secretKey } = this.credentials;
     const topicMap = await getSpaceToTopicMap(this.db);
 
     for (const [spaceId, topicHash] of topicMap.entries()) {
@@ -114,7 +143,10 @@ export class FileEventBroadcaster {
       const addonEvents = eventStack[EVENTS.SpaceFileEventOptions.ADD];
       const removalEvents = eventStack[EVENTS.SpaceFileEventOptions.REMOVE];
 
-      const messageEvents: Array<{ action: string; files: any[] }> = [];
+      const messageEvents: Array<{
+        action: SpaceFileEventMode;
+        files: SpaceFileEventEntry[];
+      }> = [];
 
       if (addonEvents.length > 0) {
         messageEvents.push({

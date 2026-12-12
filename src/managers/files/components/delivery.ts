@@ -1,17 +1,49 @@
-import { DEFAULT_CHUNK_SIZE } from '../../../constants/global.constants.js';
-import * as MESSAGES from '../../../constants/messages.constants.js';
-import { hexToUint8, hex, randomNonce } from '../../../utils/crypto.utils.js';
-import { getFileChunk } from '../../../utils/files/index.js';
-import { FrameTypes, type MuxManager } from '../../multiplexer.manager.js';
-import type { SessionManager } from '../../session.manager.js';
-import type { FilePipelineManager } from './pipelines.js';
-import type { LocalFileWatcher } from './watcher.js';
+import type { FileHandle } from 'node:fs/promises';
+import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
+import * as MESSAGES from '@/constants/messages.js';
+import { hexToUint8, hex, randomNonce } from '@/utils/crypto.js';
+import { getFileChunk } from '@/utils/files';
+import { getErrorMessage } from '@/utils/general.js';
+import { FrameTypes } from '@/managers/multiplexer.js';
+import type { MuxManager, MuxSocket } from '@/managers/multiplexer.js';
+import type { SessionManager } from '@/managers/session.js';
+import type { FilePipelineManager } from '@/managers/files/components/pipelines.js';
+import type { LocalFileWatcher } from '@/managers/files/components/watcher.js';
+import type { Database } from '@/types/database.js';
 
-type DeliveryTask = { 
-  filePath: string, 
-  controller: AbortController, 
-  publicKey: string 
-}; 
+/** One in-flight delivery task for a file. */
+interface DeliveryTask {
+  filePath: string;
+  controller: AbortController;
+  publicKey: string | null;
+}
+
+/** Result reported by delivery task creation and completion. */
+export interface DeliveryTaskResult {
+  succeed: boolean;
+  reason: string;
+}
+
+/** Input accepted by {@link FileContentDeliveryManager.createTask}. */
+export interface DeliveryTaskParams {
+  socket: MuxSocket;
+  key: string;
+  publicKey?: string | null;
+  filePath: string;
+  startLeaf: number;
+  endLeaf: number;
+}
+
+/** Input accepted by {@link FileContentDeliveryManager.stream}. */
+interface DeliveryStreamParams {
+  socket: MuxSocket;
+  startLeaf: number;
+  endLeaf: number;
+  key: string;
+  fileHandler: FileHandle;
+  pipelineOwner: string | null;
+  signal: AbortSignal;
+}
 
 export interface FileContentDeliveryDependencies {
   sessionManager: Pick<SessionManager, 'getDatabase'>;
@@ -31,11 +63,15 @@ export interface FileContentDeliveryDependencies {
 }
 
 export class FileContentDeliveryManager {
-  [key: string]: any;
-
+  sessionManager: FileContentDeliveryDependencies['sessionManager'];
+  muxManager: FileContentDeliveryDependencies['muxManager'];
+  pipelines: FileContentDeliveryDependencies['pipelines'];
+  fileWatcher: FileContentDeliveryDependencies['fileWatcher'];
+  onFileChange: (filePath: string) => void;
+  onFileDelete: (filePath: string) => void;
   fileTasks: Map<string, Set<AbortController>>;
   deliveryTasksByKey: Map<string, Set<DeliveryTask>>;
-  taskPromises: Map<string, Promise<{ succeed: boolean, reason: string }>>;
+  taskPromises: Map<string, Promise<DeliveryTaskResult>>;
   /** Reports whether the file's indexing state is not `idle`. */
   isFileBusy: (filePath: string) => boolean;
 
@@ -62,15 +98,15 @@ export class FileContentDeliveryManager {
     this.taskPromises = new Map(); // key -> Promise<{succeed, reason}>
   }
 
-  get db() {
-    return this.sessionManager.getDatabase().db;
+  get db(): Database {
+    return this.sessionManager.getDatabase().db!;
   }
 
   createPipelineOwner(key: string) {
     return `delivery:${key}:${hex(randomNonce())}`;
   }
 
-  async sendStreamToSocket(stream: Buffer, socket: any) {
+  async sendStreamToSocket(stream: Buffer, socket: MuxSocket) {
     await this.muxManager.send(socket, stream, FrameTypes.STREAM);
   }
 
@@ -118,7 +154,7 @@ export class FileContentDeliveryManager {
    * @param params.endLeaf - The ending leaf index (inclusive).
    * @returns The task creation result with a success flag and reason.
    */
-  async createTask(params: any) {
+  async createTask(params: DeliveryTaskParams): Promise<DeliveryTaskResult> {
     const {
       socket,
       key,
@@ -151,8 +187,8 @@ export class FileContentDeliveryManager {
 
     this.fileTasks.get(filePath)!.add(controller);
 
-    let fileHandler;
-    let pipelineOwner = null;
+    let fileHandler: FileHandle | null;
+    let pipelineOwner: string | null = null;
     try {
       pipelineOwner = this.createPipelineOwner(key);
       fileHandler = await this.pipelines.acquire(filePath, pipelineOwner);
@@ -183,7 +219,7 @@ export class FileContentDeliveryManager {
       };
     }
 
-    const streamPromise = this.stream({
+    const streamPromise: Promise<DeliveryTaskResult> = this.stream({
       socket,
       startLeaf,
       endLeaf,
@@ -193,12 +229,14 @@ export class FileContentDeliveryManager {
       signal: controller.signal,
     })
       .then(() => ({ succeed: true, reason: 'Stream completed' }))
-      .catch((error) => {
-        if (error.message && error.message.includes('aborted')) {
+      .catch((error: unknown) => {
+        const message = getErrorMessage(error);
+
+        if (message.includes('aborted')) {
           return { succeed: false, reason: 'Stream aborted' };
         }
 
-        return { succeed: false, reason: error.message || 'Stream failed' };
+        return { succeed: false, reason: message || 'Stream failed' };
       })
       .finally(() => {
         this.removeTask(filePath, key, controller);
@@ -250,7 +288,7 @@ export class FileContentDeliveryManager {
     }
   }
 
-  async stream(params: any) {
+  async stream(params: DeliveryStreamParams): Promise<void> {
     const { socket, startLeaf, endLeaf, key, fileHandler, pipelineOwner, signal } =
       params;
 
@@ -258,9 +296,9 @@ export class FileContentDeliveryManager {
     const stats = await fileHandler.stat();
     const size = stats.size;
 
-    let abortHandler;
+    let abortHandler: (() => void) | null = null;
 
-    const abortPromise = new Promise((resolve, reject) => {
+    const abortPromise = new Promise<never>((_resolve, reject) => {
       if (signal.aborted)
         return reject(new Error(`Stream task aborted for key: ${key}`));
 
@@ -306,7 +344,7 @@ export class FileContentDeliveryManager {
    * @param key - The task key.
    * @returns The task result with a success flag and reason.
    */
-  async waitForTask(key: string) {
+  async waitForTask(key: string): Promise<DeliveryTaskResult> {
     const promise = this.taskPromises.get(key);
     if (!promise) {
       return { succeed: false, reason: 'No such task' };

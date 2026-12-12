@@ -1,7 +1,8 @@
-import { createChild } from '../logger.js';
-import { hex } from '../utils/crypto.utils.js';
-import { DEFAULT_CHUNK_SIZE } from '../constants/global.constants.js';
-import type { SessionManager } from './session.manager.js';
+import { createChild } from '@/logger.js';
+import { hex } from '@/utils/crypto.js';
+import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
+import type { SessionManager } from '@/managers/session.js';
+import type { SocketLike } from '@/types/socket.js';
 
 const logger = createChild('MuxManager');
 
@@ -12,13 +13,13 @@ export const FrameTypes = {
 
 export type FrameType = number;
 
-export interface MuxSocket {
-  destroyed: boolean;
-  write(data: Buffer): boolean;
-  once(event: string, listener: (...args: any[]) => void): unknown;
-  off(event: string, listener: (...args: any[]) => void): unknown;
-  destroy?: () => unknown;
-}
+/**
+ * A socket the multiplexer can read from and write framed data to.
+ *
+ * It is structurally the shared {@link SocketLike} contract, so any peer
+ * socket (and any `ManagedSocket`) is accepted.
+ */
+export type MuxSocket = SocketLike;
 
 export interface MuxConnectionInfo {
   publicKey: Uint8Array;

@@ -1,20 +1,57 @@
-import { createChild } from '../../../logger.js';
+import { createChild } from '@/logger.js';
+import type { Logger } from 'pino';
 import {
   filterStoredMessageIds,
   getMessageRecordById,
-} from '../../../utils/message.utils.js';
+} from '@/utils/message.js';
 import {
   createNegentropyContentCancelMessage,
   createNegentropyContentDeliveryMessage,
   toDeliverableMessage,
-} from '../../../utils/protocol.utils.js';
+} from '@/utils/protocol';
+import type { MuxSocket } from '@/managers/multiplexer.js';
+import type { MessageManager } from '@/managers/message.js';
+import type { SessionManager } from '@/managers/session.js';
 
-const logger: any = createChild('MessageDeliveryTasks');
+const logger: Logger = createChild('MessageDeliveryTasks');
 
 interface DeliveryTask {
   assignmentKey: string;
   controller: AbortController;
   skipped: Set<string>;
+}
+
+/** Managers required by {@link MessageDeliveryTasks}. */
+export interface MessageDeliveryTasksDependencies {
+  sessionManager: Pick<
+    SessionManager,
+    'getDatabase' | 'getCredentials' | 'getMessageConfig'
+  >;
+  messageManager: Pick<MessageManager, 'sendMessageToSocket'>;
+}
+
+/** Input accepted by {@link MessageDeliveryTasks.start}. */
+export interface DeliveryStartParams {
+  /** Socket of the requester. */
+  socket: MuxSocket;
+  /** Requester public key. */
+  peerPublicKey: string;
+  /** Space topic hash. */
+  topic: string;
+  /** Local id of the space. */
+  spaceId: number;
+  /** Key of the requester's assignment. */
+  assignmentKey: string;
+  /** Requested message ids. */
+  messageIds: string[];
+}
+
+/** Input accepted by {@link MessageDeliveryTasks.run}. */
+interface DeliveryRunParams {
+  socket: MuxSocket;
+  topic: string;
+  spaceId: number;
+  messageIds: string[];
 }
 
 /**
@@ -32,14 +69,19 @@ interface DeliveryTask {
  * - Tasks are addressed by (peer, topic, assignmentKey): a peer can only cancel its own task.
  */
 export class MessageDeliveryTasks {
-  [key: string]: any;
+  sessionManager: MessageDeliveryTasksDependencies['sessionManager'];
+  messageManager: MessageDeliveryTasksDependencies['messageManager'];
   private tasks: Map<string, DeliveryTask>;
+
   /**
    * @param params
    * @param params.sessionManager
    * @param params.messageManager
    */
-  constructor({ sessionManager, messageManager }: any) {
+  constructor({
+    sessionManager,
+    messageManager,
+  }: MessageDeliveryTasksDependencies) {
     this.sessionManager = sessionManager;
     this.messageManager = messageManager;
 
@@ -55,7 +97,7 @@ export class MessageDeliveryTasks {
   }
 
   get db() {
-    return this.sessionManager.getDatabase().db;
+    return this.sessionManager.getDatabase().db!;
   }
 
   get credentials() {
@@ -92,7 +134,7 @@ export class MessageDeliveryTasks {
     spaceId,
     assignmentKey,
     messageIds,
-  }: any) {
+  }: DeliveryStartParams): Promise<void> {
     const key = MessageDeliveryTasks.taskKey(peerPublicKey, topic);
 
     // the requester gave up its previous assignment
@@ -107,8 +149,8 @@ export class MessageDeliveryTasks {
 
     try {
       await this.run(task, { socket, topic, spaceId, messageIds });
-    } catch (error) {
-      logger.warn('Message delivery failed', { peerPublicKey, topic, error });
+    } catch (error: unknown) {
+      logger.warn({ peerPublicKey, topic, error }, 'Message delivery failed');
     } finally {
       if (this.tasks.get(key) === task) {
         this.tasks.delete(key);
@@ -117,15 +159,18 @@ export class MessageDeliveryTasks {
   }
 
   /** @private */
-  async run(task: any, { socket, topic, spaceId, messageIds }: any) {
+  async run(
+    task: DeliveryTask,
+    { socket, topic, spaceId, messageIds }: DeliveryRunParams,
+  ): Promise<void> {
     const { signal } = task.controller;
     const isStopped = () => signal.aborted || socket.destroyed;
 
     const ids: string[] = Array.from(new Set<string>(messageIds));
-    const stored = (await filterStoredMessageIds(this.db, {
+    const stored = await filterStoredMessageIds(this.db, {
       spaceId,
       messageIds: ids,
-    })) as Set<string>;
+    });
     if (isStopped()) return;
 
     if (stored.size < ids.length) {
@@ -162,8 +207,8 @@ export class MessageDeliveryTasks {
         topic,
         assignmentKey: task.assignmentKey,
         content: toDeliverableMessage(record),
-        publicKey,
-        secretKey,
+        publicKey: publicKey!,
+        secretKey: secretKey!,
       });
 
       await this.messageManager.sendMessageToSocket(message, socket);
@@ -231,18 +276,18 @@ export class MessageDeliveryTasks {
 
   /** @private */
   async sendCancel(
-    socket: any,
+    socket: MuxSocket,
     topic: string,
     assignmentKey: string,
     messageIds?: string[],
-  ) {
+  ): Promise<void> {
     const { publicKey, secretKey } = this.credentials;
     const message = await createNegentropyContentCancelMessage({
       topic,
       assignmentKey,
       messageIds,
-      publicKey,
-      secretKey,
+      publicKey: publicKey!,
+      secretKey: secretKey!,
     });
 
     await this.messageManager.sendMessageToSocket(message, socket);

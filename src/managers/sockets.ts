@@ -1,9 +1,11 @@
-import { createChild } from '../logger.js';
+import { createChild } from '@/logger.js';
+import type { SocketLike } from '@/types/socket.js';
 
 const logger = createChild('SpaceSocketManager');
 
-export interface ManagedSocket {
-  destroy: () => void;
+/** A socket registered with the socket manager. */
+export interface ManagedSocket extends SocketLike {
+  /** Optional readable label used in logs and snapshots. */
   name?: string;
 }
 

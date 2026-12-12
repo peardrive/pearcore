@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { createWatcher, WatchTypes } from '../../../utils/files/index.js';
+import { createWatcher, WatchTypes } from '@/utils/files';
 
 export type LocalFileEvent = 'change' | 'delete';
 

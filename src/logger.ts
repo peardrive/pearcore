@@ -5,8 +5,8 @@ import { mkdirSync } from 'fs';
 import {
   DEFAULT_ACCOUNT_DIR,
   PEARCORE_LOG_LEVEL,
-} from './constants/global.constants.js';
-import { registerGracefulShutdown } from './utils/system.utils.js';
+} from '@/constants/global.js';
+import { registerGracefulShutdown } from '@/utils/system.js';
 
 const LOG_DIR = join(DEFAULT_ACCOUNT_DIR, '.logs');
 mkdirSync(LOG_DIR, { recursive: true });

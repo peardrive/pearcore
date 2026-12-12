@@ -1,33 +1,33 @@
 import type { EventEmitter } from 'node:events';
-import * as EVENTS from '../constants/events.constants.js';
-import { createChild } from '../logger.js';
-import { hexToUint8 } from '../utils/crypto.utils.js';
-import type { SocketManager } from './sockets.manager.js';
+import * as EVENTS from '@/constants/events.js';
+import { createChild } from '@/logger.js';
+import { hexToUint8 } from '@/utils/crypto.js';
+import type { SocketManager } from '@/managers/sockets.js';
 import type {
   MuxConnectionInfo,
   MuxManager,
-} from './multiplexer.manager.js';
-import type { MessageManager } from './message.manager.js';
-import type { SessionManager } from './session.manager.js';
-import type { Database } from '../types/database.js';
-import type { ProfileRecord } from '../utils/profile.utils.js';
+} from '@/managers/multiplexer.js';
+import type { MessageManager } from '@/managers/message.js';
+import type { SessionManager } from '@/managers/session.js';
+import type { Database } from '@/types/database.js';
+import type { ProfileRecord } from '@/utils/profile.js';
 import {
   hyperswarmPeerNetworkFactory,
-} from '../utils/network.utils.js';
+} from '@/utils/network.js';
 import type {
   PeerNetwork,
   PeerNetworkFactory,
   PeerSocket,
   PeerTopicSubscription,
-} from '../types/peer-network.js';
+} from '@/types/peer-network.js';
 import {
   createProfileUpdateMessage,
   createSpaceHashListMessage,
-} from '../utils/protocol.utils.js';
-import { parseBootstrapAddress } from '../utils/parsers.utils.js';
-import { getTopicList } from '../utils/space.utils.js';
-import { getShareLinkTopics } from '../utils/sharelink.utils.js';
-import { getProfileByPublicKey } from '../utils/profile.utils.js';
+} from '@/utils/protocol';
+import { parseBootstrapAddress } from '@/utils/parsers.js';
+import { getTopicList } from '@/utils/space.js';
+import { getShareLinkTopics } from '@/utils/sharelink.js';
+import { getProfileByPublicKey } from '@/utils/profile.js';
 
 const logger = createChild('ConnectionManager');
 

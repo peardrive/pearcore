@@ -1,5 +1,5 @@
-import { now } from '../utils/general.utils.js';
-import type { SessionManager } from './session.manager.js';
+import { now } from '@/utils/general.js';
+import type { SessionManager } from '@/managers/session.js';
 
 export interface ThrottleManagerDependencies {
   sessionManager: Pick<SessionManager, 'getDatabase' | 'getMessageConfig'>;

@@ -1,4 +1,4 @@
-import type { FilesSession } from '../../../session.manager.ts';
+import type { FilesSession } from '@/managers/session.js';
 
 /** Why a file entered the cooldown table. */
 export type CooldownReason = 'change' | 'retry' | 'cancelled';

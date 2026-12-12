@@ -1,11 +1,67 @@
-import { createSpaceFileTreeRequestMessage } from '../../../utils/protocol.utils.js';
-import { verifyMerkleTree } from '../../../utils/merkletree.utils.js';
-import { createChild } from '../../../logger.js';
+import { createSpaceFileTreeRequestMessage } from '@/utils/protocol';
+import type { SignedProtocolMessage } from '@/utils/protocol';
+import { verifyMerkleTree } from '@/utils/merkletree.js';
+import type { MerkleTree } from '@/utils/merkletree.js';
+import { createChild } from '@/logger.js';
+import type { Logger } from 'pino';
+import type { SessionManager } from '@/managers/session.js';
+import type { SocketManager } from '@/managers/sockets.js';
+import type { MessageManager } from '@/managers/message.js';
+import type { ConnectionManager } from '@/managers/connection.js';
 
-const logger: any = createChild('SpaceTreePuller');
+const logger: Logger = createChild('SpaceTreePuller');
+
+/** Payload of an incoming `SpaceFileTreeResponse` message. */
+export interface SpaceFileTreeResponsePayload {
+  tree: MerkleTree;
+  lastRequestableLeaf: number;
+  replyNonce: string;
+}
+
+/** A verified `SpaceFileTreeResponse` message. */
+export type SpaceFileTreeResponseMessage =
+  SignedProtocolMessage<SpaceFileTreeResponsePayload>;
+
+/** A failed tree-response verification. */
+export interface SpaceTreeVerificationFailure {
+  succeed: false;
+  reason: string;
+}
+
+/** A successful tree-response verification. */
+export interface SpaceTreeVerificationSuccess {
+  succeed: true;
+  reason: string;
+  publicKey: string;
+  tree: MerkleTree;
+  lastRequestableLeaf: number;
+}
+
+export type SpaceTreeVerification =
+  | SpaceTreeVerificationSuccess
+  | SpaceTreeVerificationFailure;
+
+/** Managers and identity required by {@link SpaceTreePuller}. */
+export interface SpaceTreePullerDependencies {
+  sessionManager: Pick<SessionManager, 'getCredentials'>;
+  socketManager: Pick<SocketManager, 'getConnectedSockets'>;
+  messageManager: Pick<MessageManager, 'sendMessageToSocket'>;
+  connectionManager: Pick<ConnectionManager, 'connectWith'>;
+  topic: string;
+  spaceFilePath: string;
+  rootHash: string;
+}
 
 export class SpaceTreePuller {
-  [key: string]: any;
+  private sessionManager: SpaceTreePullerDependencies['sessionManager'];
+  private socketManager: SpaceTreePullerDependencies['socketManager'];
+  private messageManager: SpaceTreePullerDependencies['messageManager'];
+  private connectionManager: SpaceTreePullerDependencies['connectionManager'];
+  private topic: string;
+  private spaceFilePath: string;
+  private rootHash: string;
+  /** Request nonce -> public key the request was sent to. */
+  private pendingRequests: Map<string, string>;
 
   constructor({
     sessionManager,
@@ -15,7 +71,7 @@ export class SpaceTreePuller {
     topic,
     spaceFilePath,
     rootHash,
-  }: any) {
+  }: SpaceTreePullerDependencies) {
     this.sessionManager = sessionManager;
     this.socketManager = socketManager;
     this.messageManager = messageManager;
@@ -24,7 +80,18 @@ export class SpaceTreePuller {
     this.spaceFilePath = spaceFilePath;
     this.rootHash = rootHash;
 
-    this.pendingRequests = new Map(); // nonce -> publicKey
+    this.pendingRequests = new Map();
+  }
+
+  /** Local credentials, validated before signing a message. */
+  private get credentials(): { publicKey: string; secretKey: string } {
+    const { publicKey, secretKey } = this.sessionManager.getCredentials();
+
+    if (!publicKey || !secretKey) {
+      throw new Error('Missing credentials for SpaceTreePuller');
+    }
+
+    return { publicKey, secretKey };
   }
 
   /**
@@ -68,7 +135,7 @@ export class SpaceTreePuller {
    * @param publicKey - Peer's publicKey
    */
   async request(publicKey: string) {
-    const credentials = this.sessionManager.getCredentials();
+    const credentials = this.credentials;
     const message = await createSpaceFileTreeRequestMessage({
       topic: this.topic,
       spaceFilePath: this.spaceFilePath,
@@ -91,11 +158,15 @@ export class SpaceTreePuller {
       await this.messageManager.sendMessageToSocket(message, sockets[0]);
       this.pendingRequests.set(message.nonce, publicKey);
     } catch (error) {
-      logger.warn('Failed to send SpaceFileTreeRequest', {
-        publicKey,
-        spaceFilePath: this.spaceFilePath,
-        rootHash: this.rootHash,
-      });
+      logger.warn(
+        {
+          publicKey,
+          spaceFilePath: this.spaceFilePath,
+          rootHash: this.rootHash,
+          error,
+        },
+        'Failed to send SpaceFileTreeRequest',
+      );
 
       this.pendingRequests.delete(message.nonce);
     }
@@ -104,9 +175,9 @@ export class SpaceTreePuller {
   /**
    * Validates an incoming SpacefileTreeResponse for valid tree and relevance to rootHash.
    * @param message
-   * @return {{ succeed: Boolean, reason: String, publicKey: String, tree: Object, lastRequestableLeaf: number }}
+   * @returns The verification result, with the tree when it succeeds.
    */
-  verify(message: any) {
+  verify(message: SpaceFileTreeResponseMessage): SpaceTreeVerification {
     if (message.topic !== this.topic) {
       return { succeed: false, reason: 'message topic mismatch' };
     }

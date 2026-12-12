@@ -1,13 +1,13 @@
 import { EventEmitter } from 'node:events';
-import { AccountService } from './services/accounts.service.js';
-import { SpaceService } from './services/space.service.js';
-import { ProfileService } from './services/profile.service.js';
-import { MessageService } from './services/message.service.js';
-import { SpaceDriveService } from './services/drive/drive.service.js';
+import { AccountService } from '@/services/accounts.js';
+import { SpaceService } from '@/services/space.js';
+import { ProfileService } from '@/services/profile.js';
+import { MessageService } from '@/services/message.js';
+import { SpaceDriveService } from '@/services/drive/drive.js';
 
-import { DEFAULT_ACCOUNT_DIR } from './constants/global.constants.js';
-import { initializeManagers } from './managers/initialization.js';
-import type { PeerNetworkFactory } from './types/peer-network.js';
+import { DEFAULT_ACCOUNT_DIR } from '@/constants/global.js';
+import { initializeManagers } from '@/managers/initialization.js';
+import type { PeerNetworkFactory } from '@/types/peer-network.js';
 
 export interface CreateCoreOptions {
   rootPath?: string;

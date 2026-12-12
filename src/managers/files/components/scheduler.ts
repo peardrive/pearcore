@@ -1,30 +1,49 @@
-import { createChild } from '../../../logger.js';
-import { now } from '../../../utils/general.utils.js';
+import { createChild } from '@/logger.js';
+import { now } from '@/utils/general.js';
 import {
   createSpaceFileContentRequestMessage,
   createSpaceFileContentCancelMessage,
-} from '../../../utils/protocol.utils.js';
-import type { ProviderList } from './providers.js';
+} from '@/utils/protocol';
+import type { Logger } from 'pino';
+import type { SessionManager } from '@/managers/session.js';
+import type { SocketManager } from '@/managers/sockets.js';
+import type { MessageManager } from '@/managers/message.js';
+import type { ConnectionManager } from '@/managers/connection.js';
+import type { ProviderList } from '@/managers/files/components/providers.js';
 
-const logger: any = createChild('LeafDerliveryScheduler');
+const logger: Logger = createChild('LeafDerliveryScheduler');
 
-type Assignment = {
+/** One in-flight leaf-range assignment for a provider. */
+export interface LeafAssignment {
   start: number;
   end: number;
   remaining: Set<number>;
   requestedAt: number;
-};
+}
+
+/** Managers and connection information required by {@link LeafDeliveryScheduler}. */
+export interface LeafDeliverySchedulerDependencies {
+  sessionManager: Pick<SessionManager, 'getCredentials' | 'getDownloadConfig'>;
+  socketManager: Pick<SocketManager, 'getConnectedSockets'>;
+  messageManager: Pick<MessageManager, 'sendMessageToSocket'>;
+  connectionManager: Pick<ConnectionManager, 'connectWith'>;
+  providerList: ProviderList;
+  topic: string;
+  spaceFilePath: string;
+  downloadKey: string;
+}
+
 export class LeafDeliveryScheduler {
-  private sessionManager: any;
-  private socketManager: any;
-  private messageManager: any;
-  private connectionManager: any;
+  private sessionManager: LeafDeliverySchedulerDependencies['sessionManager'];
+  private socketManager: LeafDeliverySchedulerDependencies['socketManager'];
+  private messageManager: LeafDeliverySchedulerDependencies['messageManager'];
+  private connectionManager: LeafDeliverySchedulerDependencies['connectionManager'];
   private providerList: ProviderList;
   private topic: string;
   private spaceFilePath: string;
   private downloadKey: string;
   private queue: Array<[number, number]>;
-  private assignments: Map<string, Assignment>;
+  private assignments: Map<string, LeafAssignment>;
   private penalties: Map<string, number>;
 
   constructor({
@@ -36,16 +55,7 @@ export class LeafDeliveryScheduler {
     topic,
     spaceFilePath,
     downloadKey,
-  }: {
-    sessionManager: any;
-    socketManager: any;
-    messageManager: any;
-    connectionManager: any;
-    providerList: LeafDeliveryScheduler['providerList'];
-    topic: string;
-    spaceFilePath: string;
-    downloadKey: string;
-  }) {
+  }: LeafDeliverySchedulerDependencies) {
     this.sessionManager = sessionManager;
     this.socketManager = socketManager;
     this.messageManager = messageManager;
@@ -65,6 +75,17 @@ export class LeafDeliveryScheduler {
     this.queue = []; // [[startLeaf, endLeaf], ...] ascending, not yet assigned
     this.assignments = new Map(); // publicKey -> { start, end, remaining: Set<leaf>, requestedAt }
     this.penalties = new Map(); // publicKey -> counter
+  }
+
+  /** Local credentials, validated before signing a message. */
+  private get credentials(): { publicKey: string; secretKey: string } {
+    const { publicKey, secretKey } = this.sessionManager.getCredentials();
+
+    if (!publicKey || !secretKey) {
+      throw new Error('Missing credentials for LeafDeliveryScheduler');
+    }
+
+    return { publicKey, secretKey };
   }
 
   get settings() {
@@ -91,8 +112,8 @@ export class LeafDeliveryScheduler {
    * @param minLeafIndex
    */
   pickIdleProvider(minLeafIndex: number): string | null {
-    let optimalProvider = null;
-    let highestPenalty = null;
+    let optimalProvider: string | null = null;
+    let highestPenalty: number | null = null;
 
     for (const [publicKey, info] of this.providerList.entries()) {
       if (!this.isIdle(publicKey)) continue;
@@ -176,7 +197,7 @@ export class LeafDeliveryScheduler {
     start: number,
     end: number,
   ): Promise<void> {
-    const credentials = this.sessionManager.getCredentials();
+    const credentials = this.credentials;
     const message = await createSpaceFileContentRequestMessage({
       topic: this.topic,
       spaceFilePath: this.spaceFilePath,
@@ -204,7 +225,7 @@ export class LeafDeliveryScheduler {
    * @param publicKey - provider publicKey
    */
   async sendCancelRequest(publicKey: string): Promise<void> {
-    const credentials = await this.sessionManager.getCredentials();
+    const credentials = this.credentials;
     const message = await createSpaceFileContentCancelMessage({
       topic: this.topic,
       downloadKey: this.downloadKey,
@@ -242,11 +263,14 @@ export class LeafDeliveryScheduler {
     const requestPromise = this.sendContentRequest(publicKey, start, end);
 
     requestPromise.catch((error: unknown) => {
-      logger.warn(`Failed to request SpaceFileContentRequest`, {
-        publicKey,
-        range: { start, end },
-        error,
-      });
+      logger.warn(
+        {
+          publicKey,
+          range: { start, end },
+          error,
+        },
+        'Failed to request SpaceFileContentRequest',
+      );
     });
 
     return requestPromise;
@@ -269,7 +293,7 @@ export class LeafDeliveryScheduler {
    * The new inserted range in queue then can be picked by other providers.
    * @param assigment - The provider's assignment record.
    */
-  requeue(assigment: Assignment) {
+  requeue(assigment: LeafAssignment) {
     const leaves = [...assigment.remaining].sort((a, b) => a - b);
     if (leaves.length === 0) return;
 

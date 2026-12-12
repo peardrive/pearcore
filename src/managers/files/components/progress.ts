@@ -1,5 +1,11 @@
 import { EventEmitter } from 'events';
 
+/** Public snapshot of a tracker's current progress. */
+export interface ProgressSnapshot {
+  percent: number | null;
+  contributions: Array<{ source: string; percent: number }>;
+}
+
 /**
  * Generic progress tracker for download state at `SpaceDownloadTask`
  * and file indexing state at `LocalFileRegistry`.
@@ -56,10 +62,7 @@ export class ProgressTracker extends EventEmitter {
    *
    * @returns The current progress percentage and contribution breakdown.
    */
-  snapshot(): {
-    percent: number | null;
-    contributions: Array<{ source: string; percent: number }>;
-  } {
+  snapshot(): ProgressSnapshot {
     if (!this.total) {
       return {
         percent: null,

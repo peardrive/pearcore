@@ -1,6 +1,6 @@
 import type BetterSqlite3 from 'better-sqlite3';
-import type { Database } from '../types/database.js';
-import { INDEX_BLOCK_SIZE } from '../constants/global.constants.js';
+import type { Database } from '@/types/database.js';
+import { INDEX_BLOCK_SIZE } from '@/constants/global.js';
 
 export interface AccountSession {
   username?: string;
