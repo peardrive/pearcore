@@ -1,4 +1,28 @@
 import path from 'path';
+import type { ValidationResult } from '@/utils/validation.js';
+
+// General helper functions
+
+/**
+ * Typed `Object.entries`.
+ *
+ * @param value - String-keyed record.
+ * @returns The record's `[key, value]` entries with a precise value type.
+ */
+export function entries<T>(value: Record<string, T>): Array<[string, T]> {
+  return Object.entries(value);
+}
+
+/**
+ * Extracts a human-readable message from an unknown thrown value.
+ *
+ * @param error - Value caught from a `catch` block.
+ * @returns The error message, or the stringified value.
+ */
+export function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
 
 // General validation helper functions
 
@@ -24,7 +48,7 @@ export function isBoolean(obj: unknown): obj is boolean {
 
 export function isFunction(
   item: unknown,
-): item is (...args: any[]) => unknown {
+): item is (...args: unknown[]) => unknown {
   return typeof item === 'function';
 }
 
@@ -300,10 +324,12 @@ export function isValidURL(address: string | URL): boolean {
   }
 }
 
-export type BootstrapValidation =
-  | { valid: true; reason: string }
-  | { valid: true; ip: string; port: string }
-  | { valid: false; reason: string };
+export interface BootstrapValidation extends ValidationResult {
+  /** Parsed host, present when the string is a valid address. */
+  ip?: string;
+  /** Parsed port, present when the string is a valid address. */
+  port?: string;
+}
 
 /**
  * Validates a bootstrap node address in `IPv4:port` form.
@@ -314,7 +340,7 @@ export function validateBootstrapString(
 ): BootstrapValidation {
   // Handle undefined/null cases
   if (!str || str === 'undefined') {
-    return { valid: true, reason: 'No bootstrap node specified' };
+    return { isValid: true, reason: 'No bootstrap node specified' };
   }
 
   // Regex pattern for IPv4:Port format
@@ -323,7 +349,7 @@ export function validateBootstrapString(
   // Check if string matches the pattern
   if (!regex.test(str)) {
     return {
-      valid: false,
+      isValid: false,
       reason: 'Invalid format. Expected IPv4:Port (e.g., 192.168.100.23:8000)',
     };
   }
@@ -337,7 +363,7 @@ export function validateBootstrapString(
   for (const part of ipParts) {
     if (part < 0 || part > 255) {
       return {
-        valid: false,
+        isValid: false,
         reason: 'Invalid IP address. Each octet must be between 0 and 255',
       };
     }
@@ -346,10 +372,10 @@ export function validateBootstrapString(
   // Validate port range (1-65535)
   if (portNum < 1 || portNum > 65535) {
     return {
-      valid: false,
+      isValid: false,
       reason: 'Invalid port number. Must be between 1 and 65535',
     };
   }
 
-  return { valid: true, ip, port };
+  return { isValid: true, reason: 'bootstrap is valid', ip, port };
 }

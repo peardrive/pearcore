@@ -1,9 +1,9 @@
-import * as EVENTS from '../../constants/events.constants.js';
-import type { ProtocolMessage } from '../base.js';
-import type { ProtocolValidationResult } from '../../utils/protocol.utils.js';
-import { validateNegentropyContentCancelPayload } from '../../utils/protocol.utils.js';
-import type { ProtocolContext } from '../shared/context.js';
-import { NegentropyContentBaseHandler } from './negentropy-content.base.js';
+import * as EVENTS from '@/constants/events.js';
+import type { ProtocolMessage } from '@/protocols/base.js';
+import type { ValidationResult } from '@/utils/validation.js';
+import { validateNegentropyContentCancelPayload } from '@/utils/protocol';
+import type { ProtocolContext } from '@/protocols/shared/context.js';
+import { NegentropyContentBaseHandler } from '@/protocols/message/negentropyContent.js';
 
 /**
  * Both sides: cancellation of an assignment (requester gave it up, or provider cannot deliver).
@@ -11,7 +11,7 @@ import { NegentropyContentBaseHandler } from './negentropy-content.base.js';
 export class NegentropyContentCancelHandler extends NegentropyContentBaseHandler {
   protected override validatePayload(
     message: ProtocolMessage<any>,
-  ): ProtocolValidationResult {
+  ): ValidationResult {
     return validateNegentropyContentCancelPayload(message, this.limits);
   }
 

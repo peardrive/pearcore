@@ -1,9 +1,9 @@
-import * as EVENTS from '../../constants/events.constants.js';
-import type { ProtocolMessage } from '../base.js';
-import type { ProtocolValidationResult } from '../../utils/protocol.utils.js';
-import { validateNegentropyContentRequestPayload } from '../../utils/protocol.utils.js';
-import type { ProtocolContext } from '../shared/context.js';
-import { NegentropyContentBaseHandler } from './negentropy-content.base.js';
+import * as EVENTS from '@/constants/events.js';
+import type { ProtocolMessage } from '@/protocols/base.js';
+import type { ValidationResult } from '@/utils/validation.js';
+import { validateNegentropyContentRequestPayload } from '@/utils/protocol';
+import type { ProtocolContext } from '@/protocols/shared/context.js';
+import { NegentropyContentBaseHandler } from '@/protocols/message/negentropyContent.js';
 
 /**
  * Provider side: a peer requests the contents of messages it is missing.
@@ -12,7 +12,7 @@ import { NegentropyContentBaseHandler } from './negentropy-content.base.js';
 export class NegentropyContentRequestHandler extends NegentropyContentBaseHandler {
   protected override validatePayload(
     message: ProtocolMessage<any>,
-  ): ProtocolValidationResult {
+  ): ValidationResult {
     return validateNegentropyContentRequestPayload(message, this.limits);
   }
 

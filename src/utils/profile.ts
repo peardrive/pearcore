@@ -1,10 +1,10 @@
 import { and, eq, gte, lte, like, asc, desc } from 'drizzle-orm';
-import { userProfiles } from '../database/schemas/profile.schema.js';
+import { userProfiles } from '@/database/schemas/profile.js';
 import {
   verifySignedJSON,
   hexToUint8,
   signJSON,
-} from '../utils/crypto.utils.js';
+} from '@/utils/crypto.js';
 import {
   isTimestampNewer,
   isValidURL,
@@ -12,9 +12,10 @@ import {
   stripIds,
   validateHexString,
   validateTimestamp,
-} from '../utils/general.utils.js';
+} from '@/utils/general.js';
+import type { ValidationResult } from '@/utils/validation.js';
 import type { SQL } from 'drizzle-orm';
-import type { Database } from '../types/database.js';
+import type { Database } from '@/types/database.js';
 
 /** A user_profiles row. */
 export type ProfileRecord = typeof userProfiles.$inferSelect;
@@ -89,10 +90,7 @@ export function createPreloadedProfile(publicKey: string): ProfilePayload {
  *         If `isValid` is true, then `reason` will be `'profile is valid'`.
  *         Otherwise, `reason` describes which field failed validation.
  */
-export function validateProfileContext(input: unknown): {
-  isValid: boolean;
-  reason: string;
-} {
+export function validateProfileContext(input: unknown): ValidationResult {
   const profile = input as Record<keyof SignedProfile, any>;
   const notNull = (obj: unknown): boolean => obj !== null;
   const notUndefined = (obj: unknown): boolean => obj !== undefined;

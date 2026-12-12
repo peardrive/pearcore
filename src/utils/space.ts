@@ -1,11 +1,11 @@
 import { eq, like, gte, lte, and, asc, desc } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { fileRegistry } from '../database/schemas/file.schema.js';
+import { fileRegistry } from '@/database/schemas/file.js';
 import {
   spaces,
   broadcastWhitelist,
   readWhitelist,
-} from '../database/schemas/space.schema.js';
+} from '@/database/schemas/space.js';
 import {
   hex,
   hash,
@@ -14,7 +14,7 @@ import {
   randomNonce,
   verifySignedJSON,
   generateRandomSecretKey,
-} from './crypto.utils.js';
+} from '@/utils/crypto.js';
 import {
   isDefined,
   isString,
@@ -24,11 +24,12 @@ import {
   validateHexString,
   validateTimestamp,
   isObject,
-} from './general.utils.js';
-import type { Binary } from './general.utils.js';
-import { deleteFileRecord } from './files/index.js';
-import { flushMessageRecords } from './message.utils.js';
-import type { Database } from '../types/database.js';
+} from '@/utils/general.js';
+import type { Binary } from '@/utils/general.js';
+import type { ValidationResult } from '@/utils/validation.js';
+import { deleteFileRecord } from '@/utils/files';
+import { flushMessageRecords } from '@/utils/message.js';
+import type { Database } from '@/types/database.js';
 
 /** A spaces table row. */
 export type SpaceRecord = typeof spaces.$inferSelect;
@@ -39,10 +40,7 @@ export type SpaceWithWhitelists = SpaceRecord & {
   readWhitelist: string[];
 };
 
-export interface ValidationResult {
-  isValid: boolean;
-  reason: string;
-}
+export type { ValidationResult };
 
 export interface SpacePayload {
   spaceName: string;

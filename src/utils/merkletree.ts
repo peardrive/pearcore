@@ -1,5 +1,6 @@
-import { DEFAULT_CHUNK_SIZE } from '../constants/global.constants.js';
-import { hash, hex, hexToBuffer } from './crypto.utils.js';
+import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
+import { hash, hex, hexToBuffer } from '@/utils/crypto.js';
+import type { ValidationResult } from '@/utils/validation.js';
 import {
   isNull,
   notNull,
@@ -8,7 +9,9 @@ import {
   isDefined,
   isNullOrHex,
   validateHexString,
-} from './general.utils.js';
+} from '@/utils/general.js';
+
+export type { ValidationResult };
 
 /**
  * A Merkle tree node as exchanged between peers (hashes as hex strings). 
@@ -30,11 +33,6 @@ export interface MerkleTree {
   levels: MerkleNode[][];
   height: number;
   rootHash: string;
-}
-
-export interface ValidationResult {
-  isValid: boolean;
-  reason: string;
 }
 
 /** Same shape as MerkleNode while the tree is being built, with raw hash bytes. */

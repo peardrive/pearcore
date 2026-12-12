@@ -1,12 +1,12 @@
-import * as EVENTS from '../../constants/events.constants.js';
-import * as MESSAGES from '../../constants/messages.constants.js';
-import { BaseProtocolHandler } from '../base.js';
-import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '../base.js';
-import { spaceShouldEncryptMessages } from '../../utils/policy.utils.js';
-import { validateHexString } from '../../utils/general.utils.js';
-import { decryptPayload } from '../../utils/protocol.utils.js';
-import { getSpaceByTopicHash } from '../../utils/space.utils.js';
-import { canBroadcast, canRead, subscribed } from '../shared/guards.js';
+import * as EVENTS from '@/constants/events.js';
+import * as MESSAGES from '@/constants/messages.js';
+import { BaseProtocolHandler } from '@/protocols/base.js';
+import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
+import { spaceShouldEncryptMessages } from '@/utils/policy.js';
+import { validateHexString } from '@/utils/general.js';
+import { decryptPayload } from '@/utils/protocol';
+import { getSpaceByTopicHash } from '@/utils/space.js';
+import { canBroadcast, canRead, subscribed } from '@/protocols/shared/guards.js';
 
 export class SpaceMessageHandler extends BaseProtocolHandler {
   override async handle(

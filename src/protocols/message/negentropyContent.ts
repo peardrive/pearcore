@@ -1,16 +1,16 @@
-import * as MESSAGES from '../../constants/messages.constants.js';
-import { BaseProtocolHandler } from '../base.js';
-import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '../base.js';
-import { getSpaceByTopicHash } from '../../utils/space.utils.js';
-import type { SpaceWithWhitelists } from '../../utils/space.utils.js';
-import type { ProtocolValidationResult } from '../../utils/protocol.utils.js';
-import type { ProtocolContext } from '../shared/context.js';
+import * as MESSAGES from '@/constants/messages.js';
+import { BaseProtocolHandler } from '@/protocols/base.js';
+import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
+import { getSpaceByTopicHash } from '@/utils/space.js';
+import type { SpaceWithWhitelists } from '@/utils/space.js';
+import type { ValidationResult } from '@/utils/validation.js';
+import type { ProtocolContext } from '@/protocols/shared/context.js';
 import {
   canRead,
   notRelayed,
   subscribed,
   validPayload,
-} from '../shared/guards.js';
+} from '@/protocols/shared/guards.js';
 
 /**
  * Shared checks of the message-sync handlers: no relaying, a valid payload, a known
@@ -31,7 +31,7 @@ export abstract class NegentropyContentBaseHandler extends BaseProtocolHandler {
    */
   protected abstract validatePayload(
     message: ProtocolMessage<any>,
-  ): ProtocolValidationResult;
+  ): ValidationResult;
 
   /**
    * @param ctx - Sender and message context.
