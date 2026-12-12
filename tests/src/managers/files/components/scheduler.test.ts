@@ -1,17 +1,17 @@
 import path from 'path';
-import * as EVENTS from '../../../../../src/constants/events.constants.js';
+import * as EVENTS from '@/constants/events.js';
 import { describe, expect, it, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import { MockCoreFactory } from '../../../../helpers/mock.factory.js';
-import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/general.utils.js';
-import { waitForEvent } from '../../../../helpers/file.test.utils.js';
-import { createFileStream, getFileSize } from '../../../../../src/utils/system.utils.js';
-import { generateMerkleTree } from '../../../../../src/utils/merkletree.utils.js';
-import { hex, randomNonce } from '../../../../../src/utils/crypto.utils.js';
-import { parseFilePath } from '../../../../../src/utils/parsers.utils.js';
-import { FileEventBroadcaster } from '../../../../../src/managers/files/components/events.js';
-import { LocalFileRegistry } from '../../../../../src/managers/files/components/registry.js';
-import { ProviderList } from '../../../../../src/managers/files/components/providers.js';
-import { LeafDeliveryScheduler } from '../../../../../src/managers/files/components/scheduler.js';
+import { MockCoreFactory } from '../../../../helpers/mock.js';
+import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/general.js';
+import { waitForEvent } from '../../../../helpers/file.js';
+import { createFileStream, getFileSize } from '@/utils/system.js';
+import { generateMerkleTree } from '@/utils/merkletree.js';
+import { hex, randomNonce } from '@/utils/crypto.js';
+import { parseFilePath } from '@/utils/parsers.js';
+import { FileEventBroadcaster } from '@/managers/files/components/events.js';
+import { LocalFileRegistry } from '@/managers/files/components/registry.js';
+import { ProviderList } from '@/managers/files/components/providers.js';
+import { LeafDeliveryScheduler } from '@/managers/files/components/scheduler.js';
 
 describe('LeafDeliveryScheduler', () => {
   let spaceFilePath = 'document.txt';

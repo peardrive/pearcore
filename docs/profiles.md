@@ -11,9 +11,9 @@ Profiles let peers publish public identity information and discover profiles sha
 The profile API reference is being expanded. In the meantime, start from the source:
 :::
 
-- `src/services/profile.service.ts` - public profile operations
+- `src/services/profile.ts` - public profile operations
 - `src/protocols/profile.protocol.ts` - peer-to-peer profile protocol
-- `src/database/schemas/profile.schema.ts` - local profile storage
+- `src/database/schemas/profile.ts` - local profile storage
 
 <br>
 

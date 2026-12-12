@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { MockCoreFactory } from '../../../../helpers/mock.factory.js';
-import { now } from '../../../../../src/utils/general.utils.js';
-import { ProviderList } from '../../../../../src/managers/files/components/providers.js';
+import { MockCoreFactory } from '../../../../helpers/mock.js';
+import { now } from '@/utils/general.js';
+import { ProviderList } from '@/managers/files/components/providers.js';
 
 describe('ProviderList', () => {
   const SPACE_FILE_PATH = '/doc.txt';

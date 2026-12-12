@@ -1,8 +1,8 @@
 import path from 'path';
-import * as EVENTS from '../../../../../src/constants/events.constants.js';
+import * as EVENTS from '@/constants/events.js';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { MockCoreFactory } from '../../../../helpers/mock.factory.js';
-import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/general.utils.js';
+import { MockCoreFactory } from '../../../../helpers/mock.js';
+import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/general.js';
 import {
   generateFileTreeRecord,
   queryFileRegistryRecords,
@@ -10,18 +10,18 @@ import {
   listDownloadRecords,
   getTemporarySourcePathForSpaceFile,
   getFileRegistryRecord,
-} from '../../../../../src/utils/files/index.js';
+} from '@/utils/files';
 import {
   deleteFile,
   getFileSize,
   createFileStream,
-} from '../../../../../src/utils/system.utils.js';
-import { generateMerkleTree } from '../../../../../src/utils/merkletree.utils.js';
-import { FileEventBroadcaster } from '../../../../../src/managers/files/components/events.js';
-import { LocalFileRegistry } from '../../../../../src/managers/files/components/registry.js';
-import { FilePipelineManager } from '../../../../../src/managers/files/components/pipelines.js';
-import { SpaceDownloadTask } from '../../../../../src/managers/files/components/download.js';
-import { LocalFileWatcher } from '../../../../../src/managers/files/components/watcher.js';
+} from '@/utils/system.js';
+import { generateMerkleTree } from '@/utils/merkletree.js';
+import { FileEventBroadcaster } from '@/managers/files/components/events.js';
+import { LocalFileRegistry } from '@/managers/files/components/registry.js';
+import { FilePipelineManager } from '@/managers/files/components/pipelines.js';
+import { SpaceDownloadTask } from '@/managers/files/components/download.js';
+import { LocalFileWatcher } from '@/managers/files/components/watcher.js';
 
 describe('LocalFileRegistry', () => {
   let factory: any;

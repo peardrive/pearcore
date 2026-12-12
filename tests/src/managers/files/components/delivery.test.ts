@@ -5,9 +5,9 @@ import {
   generateRandomFile,
   getMockSocket,
   makeTempDir,
-} from '../../../../helpers/general.utils.js';
-import { MockCoreFactory } from '../../../../helpers/mock.factory.js';
-import { hex, hexToUint8, randomNonce } from '../../../../../src/utils/crypto.utils.js';
+} from '../../../../helpers/general.js';
+import { MockCoreFactory } from '../../../../helpers/mock.js';
+import { hex, hexToUint8, randomNonce } from '@/utils/crypto.js';
 
 describe('FileContentDeliveryManager', () => {
   let factory: MockCoreFactory;

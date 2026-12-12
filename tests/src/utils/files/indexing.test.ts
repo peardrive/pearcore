@@ -2,14 +2,14 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { writeFileSync, truncateSync } from 'node:fs';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { cleanup, makeTempDir } from '../../../helpers/general.utils.js';
-import { indexLocalFile } from '../../../../src/utils/files/indexing.js';
-import { generateMerkleTree } from '../../../../src/utils/merkletree.utils.js';
-import { getFileMetaHashFromStat } from '../../../../src/utils/files/metadata.js';
+import { cleanup, makeTempDir } from '../../../helpers/general.js';
+import { indexLocalFile } from '@/utils/files/indexing.js';
+import { generateMerkleTree } from '@/utils/merkletree.js';
+import { getFileMetaHashFromStat } from '@/utils/files/metadata.js';
 import {
   createFileStream,
   getFileSize,
-} from '../../../../src/utils/system.utils.js';
+} from '@/utils/system.js';
 
 async function referenceRootHash(
   filePath: string,

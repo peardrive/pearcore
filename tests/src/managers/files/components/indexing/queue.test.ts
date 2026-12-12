@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { IndexTaskQueue } from '../../../../../../src/managers/files/components/indexing/index.js';
+import { IndexTaskQueue } from '@/managers/files/components/indexing';
 
 describe('IndexTaskQueue', () => {
   it('deduplicates tasks by file path and merges progress listeners', () => {

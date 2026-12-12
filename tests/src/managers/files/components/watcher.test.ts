@@ -4,8 +4,8 @@ import {
   cleanup,
   generateRandomFile,
   makeTempDir,
-} from '../../../../helpers/general.utils.js';
-import { LocalFileWatcher } from '../../../../../src/managers/files/components/watcher.js';
+} from '../../../../helpers/general.js';
+import { LocalFileWatcher } from '@/managers/files/components/watcher.js';
 
 describe('LocalFileWatcher', () => {
   let rootDirectory: any;

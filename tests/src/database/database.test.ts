@@ -7,9 +7,9 @@ import {
   createDatabase,
   loadDatabase,
   loadAccountDatabase,
-} from '../../../src/database/database.js';
-import { createAccount } from '../../../src/utils/accounts.utils.js';
-import { makeTempDir, createSandbox, cleanup } from '../../helpers/general.utils.js';
+} from '@/database/database.js';
+import { createAccount } from '@/utils/accounts.js';
+import { makeTempDir, createSandbox, cleanup } from '../../helpers/general.js';
 import type BetterSqlite3 from 'better-sqlite3';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

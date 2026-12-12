@@ -1,8 +1,8 @@
-import type { SpaceInstance } from '../../space.service.js';
-import { queryFileRegistryRecords } from '../../../utils/files/index.js';
-import { parseFilePath } from '../../../utils/parsers.utils.js';
-import { posixPathJoin } from '../../../utils/system.utils.js';
-import { SpaceFileEntry, LocalFileEntry } from './entries.js';
+import type { SpaceInstance } from '@/services/space.js';
+import { queryFileRegistryRecords } from '@/utils/files';
+import { parseFilePath } from '@/utils/parsers.js';
+import { posixPathJoin } from '@/utils/system.js';
+import { SpaceFileEntry, LocalFileEntry } from '@/services/drive/components/entries.js';
 
 export class GenericDriveBrowser {
   [key: string]: any;

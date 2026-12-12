@@ -1,14 +1,14 @@
 import path from 'path';
-import * as EVENTS from '../../../../../src/constants/events.constants.js';
+import * as EVENTS from '@/constants/events.js';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { MockCoreFactory } from '../../../../helpers/mock.factory.js';
-import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/general.utils.js';
-import { waitForEvent } from '../../../../helpers/file.test.utils.js';
+import { MockCoreFactory } from '../../../../helpers/mock.js';
+import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/general.js';
+import { waitForEvent } from '../../../../helpers/file.js';
 import {
   generateFileTreeRecord,
   getFileRegistryRecord,
-} from '../../../../../src/utils/files/index.js';
-import { SpaceTreePuller } from '../../../../../src/managers/files/components/trees.js';
+} from '@/utils/files';
+import { SpaceTreePuller } from '@/managers/files/components/trees.js';
 
 describe('SpaceTreePuller', () => {
   const SPACE_FILE_PATH = '/shared.txt';

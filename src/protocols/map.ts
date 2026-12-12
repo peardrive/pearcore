@@ -1,20 +1,20 @@
 import type { EventEmitter } from 'node:events';
-import * as EVENTS from '../constants/events.constants.js';
-import type { BaseProtocolHandler, ProtocolManagers } from './base.js';
-import { ProfileProtocolHandler } from './profile/update.handler.js';
-import { RejectionProtocolHandler } from './rejection/reject.handler.js';
-import { SpaceHashListHandler } from './space/hash-list.handler.js';
-import { SpaceSyncHandler } from './space/sync.handler.js';
-import { SpaceMessageHandler } from './message/space-message.handler.js';
-import { NegentropySyncHandler } from './message/negentropy-sync.handler.js';
-import { NegentropyContentRequestHandler } from './message/negentropy-content-request.handler.js';
-import { NegentropyContentCancelHandler } from './message/negentropy-content-cancel.handler.js';
-import { NegentropyContentDeliveryHandler } from './message/negentropy-content-delivery.handler.js';
-import { SpaceFileEventHandler } from './files/file-event.handler.js';
-import { SpaceFileTreeRequestHandler } from './files/tree-request.handler.js';
-import { SpaceFileTreeResponseHandler } from './files/tree-response.handler.js';
-import { SpaceFileContentRequestHandler } from './files/content-request.handler.js';
-import { SpaceFileContentCancelHandler } from './files/content-cancel.handler.js';
+import * as EVENTS from '@/constants/events.js';
+import type { BaseProtocolHandler, ProtocolManagers } from '@/protocols/base.js';
+import { ProfileProtocolHandler } from '@/protocols/profile/update.js';
+import { RejectionProtocolHandler } from '@/protocols/rejection/reject.js';
+import { SpaceHashListHandler } from '@/protocols/space/hashList.js';
+import { SpaceSyncHandler } from '@/protocols/space/sync.js';
+import { SpaceMessageHandler } from '@/protocols/message/spaceMessage.js';
+import { NegentropySyncHandler } from '@/protocols/message/negentropySync.js';
+import { NegentropyContentRequestHandler } from '@/protocols/message/negentropyContentRequest.js';
+import { NegentropyContentCancelHandler } from '@/protocols/message/negentropyContentCancel.js';
+import { NegentropyContentDeliveryHandler } from '@/protocols/message/negentropyContentDelivery.js';
+import { SpaceFileEventHandler } from '@/protocols/files/fileEvent.js';
+import { SpaceFileTreeRequestHandler } from '@/protocols/files/treeRequest.js';
+import { SpaceFileTreeResponseHandler } from '@/protocols/files/treeResponse.js';
+import { SpaceFileContentRequestHandler } from '@/protocols/files/contentRequest.js';
+import { SpaceFileContentCancelHandler } from '@/protocols/files/contentCancel.js';
 
 export interface ProtocolMapEntry {
   type: string;

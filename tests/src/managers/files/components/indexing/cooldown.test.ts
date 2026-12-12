@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import {
   FileCooldownTable,
   type FileCooldownOptions,
-} from '../../../../../../src/managers/files/components/indexing/index.js';
+} from '@/managers/files/components/indexing';
 
 const BASE_OPTIONS: FileCooldownOptions = {
   baseDelay: 100,

@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi } from 'vitest';
-import * as MESSAGES from '../../../../src/constants/messages.constants.js';
-import { hexToUint8 } from '../../../../src/utils/crypto.utils.js';
-import { BaseProtocolHandler } from '../../../../src/protocols/base.js';
-import type { EnforcementResult } from '../../../../src/protocols/base.js';
-import type { ProtocolContext } from '../../../../src/protocols/shared/context.js';
+import * as MESSAGES from '@/constants/messages.js';
+import { hexToUint8 } from '@/utils/crypto.js';
+import { BaseProtocolHandler } from '@/protocols/base.js';
+import type { EnforcementResult } from '@/protocols/base.js';
+import type { ProtocolContext } from '@/protocols/shared/context.js';
 import {
   canBroadcast,
   canRead,
@@ -12,9 +12,9 @@ import {
   subscribed,
   validPayload,
   verified,
-} from '../../../../src/protocols/shared/guards.js';
-import type { Guard } from '../../../../src/protocols/shared/guards.js';
-import type { SocketManager } from '../../../../src/managers/sockets.manager.js';
+} from '@/protocols/shared/guards.js';
+import type { Guard } from '@/protocols/shared/guards.js';
+import type { SocketManager } from '@/managers/sockets.js';
 
 const alice = 'a'.repeat(64);
 const bob = 'b'.repeat(64);

@@ -1,8 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { cleanup, makeTempDir } from '../../../../../helpers/general.utils.js';
-import { IndexingService } from '../../../../../../src/managers/files/components/indexing/index.js';
+import { cleanup, makeTempDir } from '../../../../../helpers/general.js';
+import { IndexingService } from '@/managers/files/components/indexing';
 
 describe('IndexingService', () => {
   let directory: string;

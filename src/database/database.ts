@@ -2,11 +2,11 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import Database from 'better-sqlite3';
 import type BetterSqlite3 from 'better-sqlite3';
-import type { Database as DrizzleDatabase } from '../types/database.js';
+import type { Database as DrizzleDatabase } from '@/types/database.js';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { accountDotDir } from '../utils/accounts.utils.js';
-import { DRIZZLE_MIGRATIONS_PATH } from '../constants/database.constants.js';
+import { accountDotDir } from '@/utils/accounts.js';
+import { DRIZZLE_MIGRATIONS_PATH } from '@/constants/database.js';
 
 /** An open account database: the raw better-sqlite3 handle and its drizzle wrapper. */
 export interface DatabaseConnection {

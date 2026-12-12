@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../src/logger.js', () => ({ createChild: () => ({ warn() {} }) }));
-vi.mock('../../../src/utils/general.utils.js', () => ({ now: () => Date.now() }));
-vi.mock('../../../src/utils/protocol.utils.js', () => ({}));
+vi.mock('@/logger.js', () => ({ createChild: () => ({ warn() {} }) }));
+vi.mock('@/utils/general.js', () => ({ now: () => Date.now() }));
+vi.mock('@/utils/protocol', () => ({}));
 
-import { LeafDeliveryScheduler } from '../../../src/managers/files/components/scheduler.js';
+import { LeafDeliveryScheduler } from '@/managers/files/components/scheduler.js';
 
 function createScheduler(batchSize, lastLeaf) {
     const scheduler = new LeafDeliveryScheduler({
