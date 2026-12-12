@@ -16,7 +16,7 @@ import {
   fileExists,
   getFileSize,
 } from '@/utils/system.js';
-import { createfileRegistryRecord } from '@/utils/files/local.js';
+import { createfileRegistryRecord } from '@/utils/files/registry.js';
 import {
   getFileMetaHashFromSource,
   getSpaceFilenameFromSource,
