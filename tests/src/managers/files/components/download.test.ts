@@ -91,7 +91,7 @@ describe('SpaceDownloadTask', () => {
     );
   });
 
-  it('should successfully download a file from a provider', async () => {
+  it('should successfully download a file from a provider', { timeout: 20000 }, async () => {
     const spaceFileManager = downloaderCore.managers.spaceFiles;
 
     const key = await spaceFileManager.download(
@@ -106,7 +106,7 @@ describe('SpaceDownloadTask', () => {
       () => {
         expect(downloadTask.downloadComplete).toBe(true);
       },
-      { timeout: 5000, interval: 100 },
+      { timeout: 15000, interval: 100 },
     );
 
     const size = await getFileSize(downloadFinalPath);

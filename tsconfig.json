@@ -35,6 +35,6 @@
     /* This config only type-checks; tsconfig.build.json emits */
     "noEmit": true
   },
-  "include": ["src/**/*", "tests/**/*"],
+  "include": ["src/**/*", "tests/**/*", "benchmarks/**/*"],
   "exclude": ["node_modules", "dist"]
 }

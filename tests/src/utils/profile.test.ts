@@ -7,7 +7,7 @@ import {
   buildTestProfilePayload,
 } from '../../helpers/general.js';
 import { now } from '@/utils/general.js';
-import { hex } from '@/utils/crypto.js';
+import { hex } from '@/utils/crypto';
 import {
   validateProfileContext,
   verifyProfileSignature,

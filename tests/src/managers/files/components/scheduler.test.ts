@@ -6,7 +6,7 @@ import { cleanup, generateRandomFile, makeTempDir } from '../../../../helpers/ge
 import { waitForEvent } from '../../../../helpers/file.js';
 import { createFileStream, getFileSize } from '@/utils/system.js';
 import { generateMerkleTree } from '@/utils/merkletree.js';
-import { hex, randomNonce } from '@/utils/crypto.js';
+import { hex, randomNonce } from '@/utils/crypto';
 import { parseFilePath } from '@/utils/parsers.js';
 import { FileEventBroadcaster } from '@/managers/files/components/events.js';
 import { LocalFileRegistry } from '@/managers/files/components/registry.js';
