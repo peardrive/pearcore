@@ -48,14 +48,14 @@ npm run docs:preview
 
 ## Branch model (GitFlow)
 
-| Branch              | Created from | Merges into       | Purpose                                  |
-| ------------------- | ------------ | ----------------- | ---------------------------------------- |
-| `main`              | —            | —                 | Production; every merge is a release     |
-| `develop`           | `main`       | —                 | Integration branch and default PR target |
-| `feature/<slug>`    | `develop`    | `develop`         | Features and non-urgent fixes            |
-| `docs/<slug>`       | `develop`    | `develop`         | Documentation and site changes           |
-| `release/<version>` | `develop`    | `main`, `develop` | Stabilize and version a release          |
-| `hotfix/<version>`  | `main`       | `main`, `develop` | Urgent production fixes                  |
+| Branch              | Created from | Merges into                                   | Purpose                                  |
+| ------------------- | ------------ | --------------------------------------------- | ---------------------------------------- |
+| `main`              | —            | —                                             | Production; receives releases from `develop` only |
+| `develop`           | `main`       | —                                             | Integration branch and only PR target    |
+| `feature/<slug>`    | `develop`    | `develop`                                     | Features and non-urgent fixes            |
+| `docs/<slug>`       | `develop`    | `develop`                                     | Documentation and site changes           |
+| `release/<version>` | `develop`    | `develop`, then `develop` → `main`            | Stabilize and version a release          |
+| `hotfix/<version>`  | `main`       | `develop`, then `develop` → `main`            | Urgent production fixes                  |
 
 Branch names are lowercase and hyphen-separated:
 
@@ -82,12 +82,14 @@ git checkout -b develop
 git push -u origin develop
 ```
 
-Then set `develop` as the default branch in GitHub under
-**Settings → Branches**, and protect both `main` and `develop` by requiring the
-`checks` and `changeset` status checks before merging.
+Then set `develop` as the default branch in GitHub under **Settings → General**
+and apply the rulesets in `.github/rulesets/` (see
+[.github/rulesets/README.md](.github/rulesets/README.md)). Enable **Automatically
+delete head branches** under **Settings → General → Pull requests** so merged
+work branches are removed.
 
-Open pull requests against `develop`. Only `release/*` and `hotfix/*` pull
-requests target `main`.
+Open pull requests against `develop`. `main` only receives release pull requests
+from `develop`.
 
 <br>
 
@@ -181,14 +183,14 @@ applies those during a release.
 
 ## Pull requests
 
-- Target `develop`, except `release/*` and `hotfix/*` which target `main`.
+- Target `develop`. `main` only accepts release pull requests from `develop`.
 - Use a Conventional Commit title, for example
   `feat(accounts): add BIP39 recovery`.
 - Describe what changed, why, and how you tested it.
 - Link the issue the pull request closes.
 - Keep the pull request focused on one logical change.
-- Prefer squash merge so the pull request title becomes the commit on
-  `develop`.
+- `develop` requires squash merge, so the pull request title becomes the
+  commit on `develop`, and deletes the head branch after merging.
 - Wait for the `checks` and `changeset` CI jobs before merging.
 
 <br>
@@ -214,8 +216,9 @@ reaches `main`.
 You never tag a release by hand. See [RELEASE.md](RELEASE.md) for the full
 procedure, setup, and failure recovery.
 
-Hotfixes follow the same flow from `main` on a `hotfix/<version>` branch, with a
-`patch` changeset.
+Hotfixes use the same release flow from a `hotfix/<version>` branch created
+from `main`, with a `patch` changeset. Squash-merge the hotfix into `develop`
+first, then open the `develop` → `main` release pull request.
 
 <br>
 

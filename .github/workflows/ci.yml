@@ -47,11 +47,12 @@ jobs:
   changeset:
     name: changeset
     # Feature/fix PRs into develop must describe their change for the changelog.
-    # Release PRs consume changesets, so they are exempt.
+    # Release and hotfix PRs consume changesets, so they are exempt.
     if: >-
       github.event_name == 'pull_request' &&
       github.base_ref == 'develop' &&
-      !startsWith(github.head_ref, 'release/')
+      !startsWith(github.head_ref, 'release/') &&
+      !startsWith(github.head_ref, 'hotfix/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -81,8 +82,8 @@ jobs:
 
   release-source:
     name: release-source
-    # main only accepts release PRs from develop, or hotfix branches. Merging one
-    # triggers the Release workflow, which tags and publishes the package.
+    # main only accepts release PRs from develop. Merging one triggers the
+    # Release workflow, which tags and publishes the package.
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -101,13 +102,11 @@ jobs:
         env:
           HEAD_REF: ${{ github.head_ref }}
         run: |
-          case "$HEAD_REF" in
-            develop|hotfix/*) echo "Source branch '$HEAD_REF' is allowed." ;;
-            *)
-              echo "::error::PRs into main must come from 'develop' (a release) or 'hotfix/*'. Retarget this PR to develop."
-              exit 1
-              ;;
-          esac
+          if [ "$HEAD_REF" != "develop" ]; then
+            echo "::error::PRs into main must come from 'develop'. Retarget this PR to develop."
+            exit 1
+          fi
+          echo "Source branch '$HEAD_REF' is allowed."
 
       - name: Check the version is ready to release
         run: |

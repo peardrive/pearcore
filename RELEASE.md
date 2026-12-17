@@ -2,8 +2,8 @@
 
 Repeatable procedure for publishing a PearCore release.
 
-A release is a **push to `main`**. Merging `develop` into `main` — or a
-`hotfix/*` branch — triggers `.github/workflows/release.yml`, which:
+A release is a **push to `main`**. Merging `develop` into `main` triggers
+`.github/workflows/release.yml`, which:
 
 1. reads the version from `package.json` and checks `package-lock.json` matches,
 2. fails if any changeset is still pending (i.e. the version was never prepared),
@@ -50,8 +50,12 @@ skips the npm publish step with a warning.
 *Read and write permissions* (the workflow pushes the tag and creates the
 release).
 
-**Branch protection** — require the `checks`, `changeset` and `release-source`
-jobs on pull requests, and restrict direct pushes to `main`.
+**Branch protection** — apply the rulesets in `.github/rulesets/` (see
+`.github/rulesets/README.md`). They require the `checks`, `changeset` and
+`release-source` jobs on pull requests, restrict direct pushes and deletions on
+`main` and `develop`, and force squash merges on `develop`. Enable **Automatically
+delete head branches** under **Settings → General → Pull requests** so merged
+work branches are removed.
 
 <br>
 
@@ -122,7 +126,7 @@ Open a PR `develop` → `main` titled `release: <version>`, merge it with a
 
 The `release-source` job enforces this:
 
-- the source branch must be `develop` or `hotfix/*`,
+- the source branch must be `develop`,
 - `v<version>` must not already exist,
 - no changesets may be pending.
 
@@ -169,7 +173,8 @@ node -e "console.log(require.resolve('pearcore'))"
 
 ## Hotfix variant
 
-Urgent production fix, released from `main` instead of `develop`:
+Urgent production fix, branched from `main` but merged through `develop` so
+that `main` still only receives release PRs from `develop`:
 
 ```bash
 git checkout main
@@ -183,10 +188,11 @@ git commit -am "chore(release): <version>"
 git push -u origin hotfix/<version>
 ```
 
-Open a PR `hotfix/<version>` → `main`, merge it with a merge commit, and the
-Release workflow tags and publishes. Then bring the fix back to `develop` with a
-normal `fix/*` PR (the changeset was already consumed by the hotfix, so use an
-empty changeset if needed).
+Open a PR `hotfix/<version>` → `develop` titled `chore(release): <version>` and
+squash-merge it (the `changeset` job is skipped for `hotfix/*`). Then open a PR
+`develop` → `main` titled `release: <version>`, merge it with a merge commit,
+and the Release workflow tags and publishes. The hotfix branch is deleted
+automatically after its PR merges.
 
 <br>
 
@@ -220,8 +226,8 @@ git tag -d v<version>
 - **Every push to `main` must carry a new version.** A direct docs or CI commit
   to `main` hits the "tag already exists" gate and fails; land such changes on
   `develop` and ship them with a release.
-- **Only `develop` or `hotfix/*` may target `main`.** The `release-source` job
-  enforces it.
+- **Only `develop` may target `main`.** The `release-source` job enforces it;
+  land hotfixes on `develop` first.
 - **Do not hand-edit versions.** Changesets owns `package.json`,
   `package-lock.json`, and `CHANGELOG.md`.
 - **Pre-1.0 bump policy**: breaking changes ship as `minor`; `major` is reserved
