@@ -4,7 +4,7 @@ import * as EVENTS from '@/constants/events.js';
 import * as MESSAGES from '@/constants/messages.js';
 import { SPACE_SYNC_STATES } from '@/constants/space.js';
 import { createChild } from '@/logger.js';
-import { hex, randomNonce } from '@/utils/crypto.js';
+import { hex, randomNonce } from '@/utils/crypto';
 import { now } from '@/utils/general.js';
 import {
   buildMessageRecordPayload,

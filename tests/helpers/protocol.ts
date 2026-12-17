@@ -1,6 +1,6 @@
 // @ts-nocheck
 import * as EVENTS from '@/constants/events.js';
-import { hexToUint8 } from '@/utils/crypto.js';
+import { hexToUint8 } from '@/utils/crypto';
 import { validateHexString } from '@/utils/general.js';
 
 /**

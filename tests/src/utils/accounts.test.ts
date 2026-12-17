@@ -8,7 +8,7 @@ import {
   seedFromMnemonic,
   edKeyPairFromSeed,
   hex,
-} from '@/utils/crypto.js';
+} from '@/utils/crypto';
 
 import {
   accountBaseDir,

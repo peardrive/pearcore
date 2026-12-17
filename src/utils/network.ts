@@ -3,8 +3,8 @@ import HyperDHT from 'hyperdht';
 import Hyperswarm from 'hyperswarm';
 import type { PeerDiscovery } from 'hyperswarm';
 import type { DHTNodeAddress } from 'hyperdht';
-import type { KeyPair } from '@/utils/crypto.js';
-import { hash, hex, hexToUint8, validateKeypair } from '@/utils/crypto.js';
+import type { KeyPair } from '@/utils/crypto';
+import { hash, hex, hexToUint8, validateKeypair } from '@/utils/crypto';
 import type {
   PeerNetworkFactory,
   PeerSocket,

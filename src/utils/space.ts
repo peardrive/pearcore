@@ -14,7 +14,7 @@ import {
   randomNonce,
   verifySignedJSON,
   generateRandomSecretKey,
-} from '@/utils/crypto.js';
+} from '@/utils/crypto';
 import {
   isDefined,
   isString,

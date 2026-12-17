@@ -23,7 +23,7 @@ import {
 } from '@/utils/space.js';
 import { SpaceSyncHandler } from '@/protocols/space/sync.js';
 import { now, stripIds } from '@/utils/general.js';
-import { hex, randomNonce } from '@/utils/crypto.js';
+import { hex, randomNonce } from '@/utils/crypto';
 import { saveShareLink } from '@/utils/sharelink.js';
 import type { SpaceInput } from '@/utils/space.js';
 
