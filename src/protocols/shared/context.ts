@@ -1,5 +1,5 @@
 import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
-import { hex } from '@/utils/crypto.js';
+import { hex } from '@/utils/crypto';
 
 /**
  * State shared by a protocol handler and its guards for one incoming message.

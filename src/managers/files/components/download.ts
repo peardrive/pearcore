@@ -13,7 +13,7 @@ import {
 } from '@/utils/files';
 import { parseFilePath } from '@/utils/parsers.js';
 import { createChild } from '@/logger.js';
-import { hex, hash } from '@/utils/crypto.js';
+import { hex, hash } from '@/utils/crypto';
 import type { SignedProtocolMessage } from '@/utils/protocol';
 import type { MerkleTree } from '@/utils/merkletree.js';
 import type { Database } from '@/types/database.js';
@@ -84,6 +84,7 @@ export class SpaceDownloadTask {
 
   // state
   downloadComplete: boolean;
+  _finishing: boolean;
   _onCompleteCallback: (() => void) | null;
 
   // identity
@@ -124,6 +125,7 @@ export class SpaceDownloadTask {
 
     // state
     this.downloadComplete = false;
+    this._finishing = false;
     this._onCompleteCallback = null;
 
     // identity
@@ -492,15 +494,23 @@ export class SpaceDownloadTask {
    * Set the download task as finished and move the downloaded file into final destination.
    */
   async finish() {
-    if (this.downloadComplete) return;
+    if (this.downloadComplete || this._finishing) return;
+    this._finishing = true;
+
+    try {
+      // release the write handler before moving the file to its final destination
+      await this.writer?.close();
+      await this.releaseWritePipeline();
+
+      await setDownloadAsComplete(this.db, this.registryId!);
+    } finally {
+      await this.stop();
+      this._finishing = false;
+    }
+
+    // The final file is in place and the download record is gone, so observers
+    // can treat the destination as readable.
     this.downloadComplete = true;
-
-    // release the write handler before moving the file to its final destination
-    await this.writer?.close();
-    await this.releaseWritePipeline();
-
-    await setDownloadAsComplete(this.db, this.registryId!);
-    await this.stop();
 
     try {
       this._onCompleteCallback?.();
@@ -514,7 +524,7 @@ export class SpaceDownloadTask {
    * @param publicKey - Public key of the provider that sent the chunk.
    */
   async handleChunk(leafIndex: number, chunk: Buffer, publicKey: string) {
-    if (this.downloadComplete) return;
+    if (this.downloadComplete || this._finishing) return;
 
     const height = this.tree!.levels.length - 1;
     const leafHashes = this.tree!.levels[height];
@@ -544,7 +554,8 @@ export class SpaceDownloadTask {
    * Internal scheduled callback to process tree adoption and delivery scheduling.
    */
   async heartbeat() {
-    if (this._heartbeatRunning || this.downloadComplete) return;
+    if (this._heartbeatRunning || this.downloadComplete || this._finishing)
+      return;
     this._heartbeatRunning = true;
 
     try {

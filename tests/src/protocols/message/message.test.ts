@@ -29,7 +29,7 @@ import {
   getSpaceTopicHash,
   upsertSpace,
 } from '@/utils/space.js';
-import { hex, randomNonce } from '@/utils/crypto.js';
+import { hex, randomNonce } from '@/utils/crypto';
 import type { SignedSpace } from '@/utils/space.js';
 
 async function getExistingSpace(db: any, spaceId: number) {

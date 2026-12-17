@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCore } from '@/core.js';
 import { createDatabase } from '@/database/database.js';
-import { hex } from '@/utils/crypto.js';
+import { hex } from '@/utils/crypto';
 import { createProfileForPublicKey } from '@/utils/profile.js';
 import {
   cleanup as removeDir,

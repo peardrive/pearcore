@@ -5,7 +5,7 @@ import {
 } from '@/utils/policy.js';
 import type { SpacePolicy } from '@/utils/policy.js';
 import type { ValidationResult } from '@/utils/validation.js';
-import { hex } from '@/utils/crypto.js';
+import { hex } from '@/utils/crypto';
 import type { SocketManager } from '@/managers/sockets.js';
 import type { ProtocolContext } from '@/protocols/shared/context.js';
 

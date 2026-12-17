@@ -22,6 +22,10 @@ import { LocalFileRegistry } from '@/managers/files/components/registry.js';
 import { FilePipelineManager } from '@/managers/files/components/pipelines.js';
 import { SpaceDownloadTask } from '@/managers/files/components/download.js';
 import { LocalFileWatcher } from '@/managers/files/components/watcher.js';
+import type {
+  ProgressSnapshot,
+  ProgressTracker,
+} from '@/managers/files/components/progress.js';
 
 describe('LocalFileRegistry', () => {
   let factory: any;
@@ -579,28 +583,28 @@ describe('LocalFileRegistry', () => {
       await localFileRegistry.init();
       await localFileRegistry.whenIdle();
 
-      const snapshots: any[] = [];
+      const snapshots: ProgressSnapshot[] = [];
+      let trackerWasRegistered = false;
 
       const addPromise = localFileRegistry.add({
         spaceId: 1,
         spacePath: '/docs',
         spaceFilename: 'file.txt',
         fileSourcePath: filePath,
-        onIndexingStart: (tracker: any) => {
-          tracker.on('progress', (snapshot: any) => snapshots.push(snapshot));
+        onIndexingStart: (tracker: ProgressTracker) => {
+          // Indexing can finish faster than a poll interval, so capture the
+          // registration while the callback is still inside add().
+          trackerWasRegistered =
+            localFileRegistry.getProgressTracker(filePath) === tracker;
+          tracker.on('progress', (snapshot: ProgressSnapshot) =>
+            snapshots.push(snapshot),
+          );
         },
       });
 
-      await vi.waitFor(
-        () => {
-          expect(localFileRegistry.progressTrackers.has(filePath)).toBe(true);
-        },
-        { timeout: 3000, interval: 10 },
-      );
-
-      expect(localFileRegistry.getProgressTracker(filePath)).toBeDefined();
-
       await addPromise;
+
+      expect(trackerWasRegistered).toBe(true);
 
       expect(localFileRegistry.progressTrackers.has(filePath)).toBe(false);
       expect(localFileRegistry.getProgressTracker(filePath)).not.toBeDefined();
@@ -631,11 +635,16 @@ describe('LocalFileRegistry', () => {
       await localFileRegistry.whenIdle();
 
       await generateRandomFile(filePath, 2);
+
+      // Indexing can finish faster than the poll interval. A spy on `set`
+      // records the registration permanently, so the assertion cannot miss it.
+      const trackerSet = vi.spyOn(localFileRegistry.progressTrackers, 'set');
+
       await localFileRegistry.onChangeEvent(filePath);
 
       await vi.waitFor(
         () => {
-          expect(localFileRegistry.progressTrackers.has(filePath)).toBe(true);
+          expect(trackerSet).toHaveBeenCalledWith(filePath, expect.anything());
         },
         { timeout: 3000, interval: 10 },
       );
@@ -647,6 +656,7 @@ describe('LocalFileRegistry', () => {
         { timeout: 3000, interval: 10 },
       );
 
+      trackerSet.mockRestore();
       expect(localFileRegistry.getProgressTracker(filePath)).not.toBeDefined();
     });
   });

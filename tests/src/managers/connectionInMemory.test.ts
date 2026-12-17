@@ -2,7 +2,7 @@
 import { once } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as EVENTS from '@/constants/events.js';
-import { hex, generateRandomSecretKey } from '@/utils/crypto.js';
+import { hex, generateRandomSecretKey } from '@/utils/crypto';
 import { createSpaceHashListMessage } from '@/utils/protocol';
 import {
   getSpaceTopicHash,

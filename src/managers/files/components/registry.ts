@@ -42,7 +42,7 @@ import {
   DEFAULT_FILES_INDEXING,
   DEFAULT_FILES_LOCAL_CHANGE_BACKOFF,
 } from '@/managers/session.js';
-import { hex, randomNonce } from '@/utils/crypto.js';
+import { hex, randomNonce } from '@/utils/crypto';
 import {
   IndexingService,
   FileCooldownTable,

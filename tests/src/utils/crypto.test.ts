@@ -20,8 +20,8 @@ import {
   decryptJSON,
   deriveKeyFromPassword,
   validateKeypair,
-} from '@/utils/crypto.js';
-import type { KeyPair } from '@/utils/crypto.js';
+} from '@/utils/crypto';
+import type { KeyPair } from '@/utils/crypto';
 
 describe('crypto', () => {
   describe('bytesToUtf8', () => {
@@ -80,6 +80,14 @@ describe('crypto', () => {
       const encoded = toBase64(original);
       const decoded = fromBase64(encoded);
       expect(decoded).toEqual(original);
+    });
+
+    it('should use the standard padded base64 alphabet', () => {
+      const original = new Uint8Array([0, 1, 2, 3, 250, 251, 252, 253, 254, 255]);
+      const encoded = toBase64(original);
+
+      expect(encoded).toBe('AAECA/r7/P3+/w==');
+      expect(fromBase64(encoded)).toEqual(original);
     });
   });
 

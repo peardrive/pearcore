@@ -4,7 +4,7 @@ import {
   verifySignedJSON,
   hexToUint8,
   signJSON,
-} from '@/utils/crypto.js';
+} from '@/utils/crypto';
 import {
   isTimestampNewer,
   isValidURL,

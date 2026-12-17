@@ -1,7 +1,7 @@
 import { createChild } from '@/logger.js';
 import type { Logger } from 'pino';
 import { now } from '@/utils/general.js';
-import { hex, randomNonce } from '@/utils/crypto.js';
+import { hex, randomNonce } from '@/utils/crypto';
 import type { SessionManager } from '@/managers/session.js';
 
 const logger: Logger = createChild('MessageRequestScheduler');

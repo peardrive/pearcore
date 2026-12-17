@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as EVENTS from '@/constants/events.js';
-import * as cryptoUtils from '@/utils/crypto.js';
+import * as cryptoUtils from '@/utils/crypto';
 import * as protocolUtils from '@/utils/protocol';
 import { generateSpaceSecret } from '@/utils/space.js';
 import { buildTestProfilePayload, generateKeypair } from '../../helpers/general.js';

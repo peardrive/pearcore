@@ -8,7 +8,7 @@ import {
   verifySignedJSON,
   verifySignedString,
   canonicalStringify,
-} from '@/utils/crypto.js';
+} from '@/utils/crypto';
 import { nonceIsValid, now, spaceSecretIsValid } from '@/utils/general.js';
 import { computeMessageId } from '@/utils/message.js';
 import type { ProtocolRecord } from './helpers.js';

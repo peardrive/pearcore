@@ -1,5 +1,5 @@
 import * as EVENTS from '@/constants/events.js';
-import { signJSON, verifySignedJSON } from '@/utils/crypto.js';
+import { signJSON, verifySignedJSON } from '@/utils/crypto';
 import { createBaseMessage } from '../core.js';
 import type {
   SignedProtocolMessage,
