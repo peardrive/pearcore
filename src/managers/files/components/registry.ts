@@ -147,6 +147,8 @@ export class LocalFileRegistry {
   initTasks: Array<Promise<void>>;
   /** Settles when the current startup reconciliation pass finishes. */
   initCompletion: Promise<void> | null;
+  /** True between `stop()` and the next `init()`, suppresses late scheduling. */
+  private stopping: boolean;
 
   constructor(
     emitter: Pick<EventEmitter, 'emit'>,
@@ -233,6 +235,7 @@ export class LocalFileRegistry {
 
     this.initTasks = [];
     this.initCompletion = null;
+    this.stopping = false;
   }
 
   /**
@@ -397,6 +400,8 @@ export class LocalFileRegistry {
    * is set. Use {@link whenIdle} to await completion.
    */
   async init() {
+    this.stopping = false;
+
     const spaceTopicMap = await getSpaceToTopicMap(this.db);
     const records = await queryFileRegistryRecords(this.db, {});
     const downloadIds = await listDownloadRegistryIds(this.db);
@@ -503,6 +508,8 @@ export class LocalFileRegistry {
     registries: FileRegistryRecord[],
     spaceTopicMap: Map<number, string>,
   ): Promise<void> {
+    if (this.stopping) return;
+
     // a change event during startup must not start a second pass for this path
     if (!this.beginIndexing(sourcePath)) return;
 
@@ -616,6 +623,8 @@ export class LocalFileRegistry {
     filePath: string,
   ): (completed: number, total: number) => void {
     return (_completed: number, total: number) => {
+      if (this.stopping) return;
+
       let tracker = this.progressTrackers.get(filePath);
 
       if (!tracker) {
@@ -794,6 +803,8 @@ export class LocalFileRegistry {
   }
 
   async stop() {
+    this.stopping = true;
+
     // the watcher is shared, so only detach this component's listeners
     this.fileWatcher.off('change', this.onWatcherChange);
     this.fileWatcher.off('delete', this.onWatcherDelete);
@@ -808,9 +819,10 @@ export class LocalFileRegistry {
     this.indexingInProgress.clear();
     this.progressTrackers.clear();
 
-    // reject queued work first so the startup pass can settle quickly, then
-    // wait for it before the session database is closed.
-    await this.indexing.stop({ timeoutMs: 5000 });
+    // Cancel active indexing and reject queued work before the session
+    // database is closed. The pool and its workers are kept for the next
+    // account loading; only its pending/in-flight tasks are cleaned up.
+    await this.indexing.reset({ timeoutMs: 5000 });
 
     if (this.initCompletion) {
       await this.initCompletion;
@@ -818,6 +830,12 @@ export class LocalFileRegistry {
 
     this.initTasks = [];
     this.initCompletion = null;
+
+    // Late continuations from cancelled passes must not leave work behind.
+    this.cooldowns.stop();
+    this.pendingAfterIndex.clear();
+    this.indexingInProgress.clear();
+    this.progressTrackers.clear();
   }
 
   async onChangeEvent(filePath: string) {
@@ -1077,6 +1095,8 @@ export class LocalFileRegistry {
    * @param reason - Reason that triggered the cooldown.
    */
   private scheduleCooldown(filePath: string, reason: CooldownReason): void {
+    if (this.stopping) return;
+
     if (this.indexingInProgress.get(filePath)) {
       this.deferIndexing(filePath, reason);
       return;
@@ -1100,6 +1120,8 @@ export class LocalFileRegistry {
    * @param filePath - Absolute path of the local file to index.
    */
   async processFileIndex(filePath: string) {
+    if (this.stopping) return;
+
     if (!this.beginIndexing(filePath)) return;
 
     try {

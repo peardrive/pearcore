@@ -110,6 +110,53 @@ describe('IndexingService', () => {
     expect(service.pending).toBe(0);
   });
 
+  describe('reset', () => {
+    it('cancels active work, rejects queued work and keeps slots reusable', async () => {
+      const activePath = path.join(directory, 'reset-active.bin');
+      const queuedPath = path.join(directory, 'reset-queued.bin');
+      await fs.writeFile(activePath, Buffer.alloc(1024 * 1024, 5));
+      await fs.writeFile(queuedPath, Buffer.alloc(1024 * 1024, 6));
+
+      let activeStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        activeStarted = resolve;
+      });
+
+      service = new IndexingService({
+        workers: 0,
+        chunkSize: 1024,
+        onTaskStart: (file) => {
+          if (file === activePath) activeStarted();
+        },
+      });
+
+      const running = service.run({ filePath: activePath });
+      await started;
+
+      const slotsBefore = (service as any).slots;
+      const activeSlot = slotsBefore[0];
+
+      const queued = service.run({ filePath: queuedPath });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(service.pending).toBe(1);
+
+      const resetting = service.reset();
+
+      await expect(queued).rejects.toThrow(/reset/);
+      await expect(running).resolves.toEqual({ status: 'cancelled' });
+      await resetting;
+
+      expect(service.pending).toBe(0);
+      expect(service.active).toBe(0);
+      expect((service as any).slots).toBe(slotsBefore);
+      expect((service as any).slots[0]).toBe(activeSlot);
+      expect((service as any).stopped).toBe(false);
+
+      const result = await service.run({ filePath: activePath });
+      expect(result.status).toBe('indexed');
+    });
+  });
+
   describe('cancellation', () => {
     it('cancels an in-flight task and reports it as cancelled', async () => {
       const filePath = path.join(directory, 'cancel-worker.bin');

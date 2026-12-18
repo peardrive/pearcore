@@ -1,6 +1,11 @@
 import { EventEmitter } from 'node:events';
 import { SocketManager } from '@/managers/sockets.js';
-import { SessionManager } from '@/managers/session.js';
+import {
+  SessionManager,
+  type AccountSessionInput,
+  type CredentialsSessionInput,
+  type DatabaseSessionInput,
+} from '@/managers/session.js';
 import { MessageManager } from '@/managers/message.js';
 import { ProtocolMapFactory } from '@/protocols/map.js';
 import { ThrottleManager } from '@/managers/throttle.js';
@@ -19,6 +24,13 @@ export interface ManagerOptions {
    * Defaults to HyperDHT/Hyperswarm.
    */
   peerNetworkFactory?: PeerNetworkFactory;
+}
+
+/** Session data installed by the lifecycle before managers start. */
+export interface ManagerStartSession {
+  credentials: CredentialsSessionInput;
+  account: AccountSessionInput;
+  database: DatabaseSessionInput;
 }
 
 export function initializeManagers(
@@ -92,7 +104,43 @@ export function initializeManagers(
 
   messageManager.setProtocolMap(protocols);
 
+  /**
+   * Installs session data and starts the managers that need an authenticated
+   * session: peer discovery, space file management and message-history
+   * reconciliation.
+   */
+  const start = async (session?: ManagerStartSession): Promise<void> => {
+    if (session) {
+      sessionManager.setCredentials(session.credentials);
+      sessionManager.setAccount(session.account);
+      sessionManager.setDatabase(session.database);
+    }
+
+    throttleManager.start();
+    await connectionManager.init();
+    await spaceFileManager.init();
+    await negentropySyncManager.init();
+  };
+
+  /**
+   * Stops the managers started by `start()`, tears down the peer network and
+   * releases the session's database and account-scoped state.
+   */
+  const stop = async (): Promise<void> => {
+    await connectionManager.destroy();
+    await spaceFileManager.stop();
+    await negentropySyncManager.stop();
+    throttleManager.stop();
+
+    const { sqlite } = sessionManager.getDatabase();
+    sqlite?.close();
+    sessionManager.reset();
+    spaceFileListManager.clear();
+  };
+
   return {
+    start,
+    stop,
     session: sessionManager,
     sockets: socketManager,
     throttle: throttleManager,

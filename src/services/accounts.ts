@@ -102,23 +102,19 @@ export class AccountService {
     const creds = await authenticateAccount(username, password, this.root);
     const { sqlite, db } = await loadAccountDatabase(username, this.root);
 
-    this.managers.session.setCredentials({
-      publicKey: creds.publicKey,
-      secretKey: creds.secretKey,
+    // install the authenticated session and start peer discovery, file
+    // management and message-history reconciliation
+    await this.managers.start({
+      credentials: {
+        publicKey: creds.publicKey,
+        secretKey: creds.secretKey,
+      },
+      account: {
+        username: creds.username,
+        directory: this.root,
+      },
+      database: { db, sqlite },
     });
-
-    this.managers.session.setAccount({
-      username: creds.username,
-      directory: this.root,
-    });
-    this.managers.session.setDatabase({ db, sqlite });
-
-    // loads the p2p discovery for the account
-    await this.managers.connection.init();
-    // load space file management
-    await this.managers.spaceFiles.init();
-    // load message-history reconciliation
-    await this.managers.sync.init();
 
     return {
       username: creds.username,
@@ -128,20 +124,12 @@ export class AccountService {
   }
 
   /**
-   * Logs out the current user and clears the session.
+   * Logs out the current user, stopping the manager stack and releasing
+   * account-scoped resources.
    * @returns True if logout succeeds
    */
   async logout() {
-    await this.managers.connection.destroy();
-    await this.managers.spaceFiles.stop();
-    await this.managers.sync.stop();
-
-    const { sqlite } = this.managers.session.getDatabase();
-    sqlite.close();
-
-    this.managers.session.reset();
-    this.managers.throttle.clear();
-    this.managers.spaceFileList.clear();
+    await this.managers.stop();
   }
 
   /**

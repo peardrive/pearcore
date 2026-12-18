@@ -169,93 +169,103 @@ export interface CredentialsSessionInput {
 export type AccountSessionInput = Partial<AccountSession>;
 export type MessagingSessionInput = Partial<MessagingSession>;
 
+/** Builds a fresh copy of the default session configuration. */
+function createDefaultSession(): SessionState {
+  return {
+    account: {
+      username: undefined,
+      directory: undefined, // account's file directory
+    },
+
+    // these parameter will be updated after successful account login (accountService.authenticate())
+    credentials: {
+      publicKey: undefined,
+      secretKey: undefined,
+    },
+
+    // these parameter will be updated after successful account login (accountService.authenticate())
+    database: {
+      db: undefined,
+      sqlite: undefined,
+    },
+
+    // optional parameter to use custom DHT node for peer discovery
+    // format (IPv4:Port) - example: 192.168.100.23:8000
+    bootstrap: undefined,
+
+    connection: {
+      // early handshake with the connected peer for space hash list and profile update.
+      // if false, the connection would have limited functinality without additional manual handshake
+      enableHandshake: true,
+    },
+
+    // all static variables related to p2p messaging
+    messaging: {
+      // maximum allowed buffer size for incoming json payload to be processed
+      rawLimitSize: 10 * 1024 * 1024, // 10MB as default
+      // number of messages in on minute to hit the throttling point for connected peer
+      frequencyThrottle: 256,
+      // the quarantine time that throttled peer is not allowed to any new send message.
+      maxQuarantineTime: 500,
+      /**
+       * send rejection message to quarantine peer as a form of notification.
+       * set to `false` to avoid potential abuse in un-trusted enviroment.
+       */
+      allowThrottleRejection: true,
+
+      // limit the number of messages that are stored per event type to prevent
+      // excessive disk consumption and maintain system performance.
+      recordMessagesForEvents: [],
+
+      reconciliation: {
+        //  ranges holding fewer messages than this value are sent as id list instead of range splits.
+        idListThreshold: 32,
+        // number of sub-ranges a mismatch range is split into.
+        bucketCount: 16,
+        // mixumum ranges allowed within single message
+        maxRanges: 1024,
+        // maximum number of exchanges rounds for single session
+        maxRounds: 64,
+        // maximum number of message ids accepted within a single range
+        maxIdListSize: 4096,
+        // a session without any exchange for this long is dropped
+        sessionTimeout: 30000, // 30 seconds
+        // interval of the reconciliation manager housekeeping (timeouts, assignments)
+        heartbeatInterval: 5000, // 5 seconds
+        // number of message ids requested from a single peer at once
+        requestBatchSize: 128,
+        // maximum time for a peer to deliver a requested batch before it is reassigned
+        requestTimeout: 15000, // 15 seconds
+      },
+    },
+
+    files: {
+      localChangeBackoff: { ...DEFAULT_FILES_LOCAL_CHANGE_BACKOFF },
+      broadcastThrottleTime: 1000, // 1-second,
+      indexing: { ...DEFAULT_FILES_INDEXING },
+    },
+
+    download: {
+      heatbeatInterval: 5000,
+      // The maximum time in miliseconds for provider to finish assigments
+      requestTimeout: 64000, // 64-seconds - 100KB/s for 16MB chunk assigned for delivery
+      // number of leaves assigned to provider each cycle
+      assignedChunkSize: 64, // 64 x 256KB => 16MB
+    },
+  };
+}
+
 export class SessionManager {
   STATIC_SESSION: SessionState;
   session: SessionFacade;
+  private readonly createDefaultSession: () => SessionState;
 
   constructor(defaultSession?: SessionState | Record<string, unknown>) {
-    this.STATIC_SESSION = (defaultSession as SessionState | undefined) || {
-      account: {
-        username: undefined,
-        directory: undefined, // account's file directory
-      },
-
-      // these parameter will be updated after successful account login (accountService.authenticate())
-      credentials: {
-        publicKey: undefined,
-        secretKey: undefined,
-      },
-
-      // these parameter will be updated after successful account login (accountService.authenticate())
-      database: {
-        db: undefined,
-        sqlite: undefined,
-      },
-
-      // optional parameter to use custom DHT node for peer discovery
-      // format (IPv4:Port) - example: 192.168.100.23:8000
-      bootstrap: undefined,
-
-      connection: {
-        // early handshake with the connected peer for space hash list and profile update.
-        // if false, the connection would have limited functinality without additional manual handshake
-        enableHandshake: true,
-      },
-
-      // all static variables related to p2p messaging
-      messaging: {
-        // maximum allowed buffer size for incoming json payload to be processed
-        rawLimitSize: 10 * 1024 * 1024, // 10MB as default
-        // number of messages in on minute to hit the throttling point for connected peer
-        frequencyThrottle: 256,
-        // the quarantine time that throttled peer is not allowed to any new send message.
-        maxQuarantineTime: 500,
-        /**
-         * send rejection message to quarantine peer as a form of notification.
-         * set to `false` to avoid potential abuse in un-trusted enviroment.
-         */
-        allowThrottleRejection: true,
-
-        // limit the number of messages that are stored per event type to prevent
-        // excessive disk consumption and maintain system performance.
-        recordMessagesForEvents: [],
-
-        reconciliation: {
-          //  ranges holding fewer messages than this value are sent as id list instead of range splits.
-          idListThreshold: 32,
-          // number of sub-ranges a mismatch range is split into.
-          bucketCount: 16,
-          // mixumum ranges allowed within single message
-          maxRanges: 1024,
-          // maximum number of exchanges rounds for single session
-          maxRounds: 64,
-          // maximum number of message ids accepted within a single range
-          maxIdListSize: 4096,
-          // a session without any exchange for this long is dropped
-          sessionTimeout: 30000, // 30 seconds
-          // interval of the reconciliation manager housekeeping (timeouts, assignments)
-          heartbeatInterval: 5000, // 5 seconds
-          // number of message ids requested from a single peer at once
-          requestBatchSize: 128,
-          // maximum time for a peer to deliver a requested batch before it is reassigned
-          requestTimeout: 15000, // 15 seconds
-        },
-      },
-
-      files: {
-        localChangeBackoff: { ...DEFAULT_FILES_LOCAL_CHANGE_BACKOFF },
-        broadcastThrottleTime: 1000, // 1-second,
-        indexing: { ...DEFAULT_FILES_INDEXING },
-      },
-
-      download: {
-        heatbeatInterval: 5000,
-        // The maximum time in miliseconds for provider to finish assigments
-        requestTimeout: 64000, // 64-seconds - 100KB/s for 16MB chunk assigned for delivery
-        // number of leaves assigned to provider each cycle
-        assignedChunkSize: 64, // 64 x 256KB => 16MB
-      },
-    };
+    this.createDefaultSession = defaultSession
+      ? () => structuredClone(defaultSession) as SessionState
+      : createDefaultSession;
+      
+    this.STATIC_SESSION = this.createDefaultSession();
 
     this.session = this.STATIC_SESSION as SessionFacade;
     this._createProxyInterface();
@@ -269,7 +279,12 @@ export class SessionManager {
     return this.session.get<T>(path);
   }
 
+  /**
+   * Restores the session to a fresh copy of its default configuration,
+   * dropping account data, credentials and database references.
+   */
   reset(): void {
+    this.STATIC_SESSION = this.createDefaultSession();
     this.session = this.STATIC_SESSION as SessionFacade;
     this._createProxyInterface();
   }

@@ -112,10 +112,7 @@ export class BaseCoreFactory {
     for (const core of this.cores) {
       try {
         if (core.authenticated === false) {
-          await core.managers.connection.destroy();
-          await core.managers.sync.stop();
-          await core.managers.spaceFiles.stop();
-          core.managers.session.getDatabase().sqlite?.close();
+          await core.managers.stop();
         } else {
           await core.accounts.logout();
         }

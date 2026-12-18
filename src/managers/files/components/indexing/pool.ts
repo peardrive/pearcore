@@ -62,6 +62,8 @@ export class IndexingService {
   private nextTaskId: number;
   private started: boolean;
   private stopped: boolean;
+  private resetting: boolean;
+  private generation: number;
   private readonly workers: number;
   private readonly progressEveryLeaves: number;
   private readonly chunkSize: number;
@@ -101,6 +103,8 @@ export class IndexingService {
     this.nextTaskId = 0;
     this.started = false;
     this.stopped = false;
+    this.resetting = false;
+    this.generation = 0;
   }
 
   /**
@@ -132,11 +136,21 @@ export class IndexingService {
       throw new Error('Indexing service has been stopped');
     }
 
+    if (this.resetting) {
+      throw new Error('Indexing service is being reset');
+    }
+
+    const generation = this.generation;
+
     // apply backpressure before the task is materialised
     await this.queue.reserve();
 
     if (this.stopped) {
       throw new Error('Indexing service has been stopped');
+    }
+
+    if (this.resetting || generation !== this.generation) {
+      throw new Error('Indexing service was reset');
     }
 
     // a task for this path may already be running; share its result instead of
@@ -189,7 +203,7 @@ export class IndexingService {
    * @returns `true` when a running task was signalled.
    */
   cancel(filePath: string): boolean {
-    if (this.stopped) return false;
+    if (this.stopped || this.resetting) return false;
 
     const task = this.inFlightByPath.get(filePath);
 
@@ -212,37 +226,111 @@ export class IndexingService {
   }
 
   /**
-   * Stops accepting work, rejects queued tasks and terminates the workers.
+   * Rejects queued work and asks active tasks to stop, but keeps the worker
+   * threads alive so the pool can be reused for the next account.
+   *
+   * @param options - Reset options.
+   * @param options.timeoutMs - Maximum time to wait for active tasks to stop.
+   */
+  async reset(options: { timeoutMs?: number } = {}): Promise<void> {
+    if (this.stopped || this.resetting) return;
+
+    this.resetting = true;
+    this.generation += 1;
+
+    const error = new Error('Indexing service reset');
+
+    try {
+      this.queue.drain(error);
+
+      const active = this.cancelActiveTasks();
+      const settled = await this.waitForTasks(
+        active,
+        options.timeoutMs ?? 5000,
+      );
+
+      if (!settled) {
+        // The worker or inline pass did not acknowledge cancellation in time.
+        // Replace the affected slot instead of terminating the whole pool so
+        // late work cannot interfere with the next account's tasks.
+        for (let index = 0; index < this.slots.length; index++) {
+          const slot = this.slots[index]!;
+
+          if (slot.tasks.length === 0) continue;
+
+          for (const task of slot.tasks) {
+            task.reject(error);
+          }
+
+          if (slot.worker) {
+            try {
+              await slot.worker.terminate();
+            } catch {
+              // the worker may already be gone
+            }
+          }
+
+          const replacement: IndexingSlot = {
+            worker: null,
+            tasks: [],
+            assignments: new Map(),
+            requestId: null,
+          };
+
+          this.attachWorker(replacement);
+          this.slots[index] = replacement;
+        }
+      }
+
+      this.queue.drain(error);
+
+      for (const slot of this.slots) {
+        for (const task of slot.tasks) {
+          task.reject(error);
+        }
+
+        slot.tasks = [];
+        slot.assignments.clear();
+        slot.requestId = null;
+      }
+
+      this.inFlightByPath.clear();
+      this.notifyIdle();
+    } finally {
+      this.resetting = false;
+    }
+  }
+
+  /**
+   * Stops accepting work, rejects queued tasks, cancels active tasks and
+   * terminates the workers. This is terminal; use {@link reset} between
+   * accounts.
    *
    * @param options - Shutdown options.
-   * @param options.timeoutMs - Maximum time to wait for in-flight tasks.
+   * @param options.timeoutMs - Maximum time to wait for active tasks to stop.
    */
   async stop(options: { timeoutMs?: number } = {}): Promise<void> {
     if (this.stopped) return;
 
     this.stopped = true;
-    this.queue.drain(new Error('Indexing service stopped'));
+    this.generation += 1;
 
-    const inFlight = this.slots.flatMap((slot) =>
-      slot.tasks.map((task) => task.promise),
-    );
+    const error = new Error('Indexing service stopped');
 
-    if (inFlight.length > 0) {
-      const timeout = new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, options.timeoutMs ?? 5000);
-        timer.unref?.();
-      });
+    this.queue.drain(error);
 
-      await Promise.race([Promise.allSettled(inFlight), timeout]);
-    }
+    const active = this.cancelActiveTasks();
+
+    await this.waitForTasks(active, options.timeoutMs ?? 5000);
 
     for (const slot of this.slots) {
       for (const task of slot.tasks) {
-        task.reject(new Error('Indexing service stopped'));
+        task.reject(error);
       }
 
       slot.tasks = [];
       slot.assignments.clear();
+      slot.requestId = null;
 
       if (!slot.worker) continue;
 
@@ -319,7 +407,7 @@ export class IndexingService {
 
   /** Dispatches queued tasks to every idle slot. */
   private pump(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.resetting) return;
 
     for (const slot of this.slots) {
       if (slot.tasks.length > 0) continue;
@@ -525,7 +613,7 @@ export class IndexingService {
         this.inFlightByPath.delete(task.filePath);
       }
 
-      if (!this.stopped && task.attempts < MAX_ATTEMPTS) {
+      if (!this.stopped && !this.resetting && task.attempts < MAX_ATTEMPTS) {
         task.attempts += 1;
         this.queue.unshift(task);
       } else {
@@ -560,6 +648,62 @@ export class IndexingService {
     this.attachWorker(slot);
 
     this.failTasks(slot, tasks, error);
+  }
+
+  /**
+   * Marks every active task as cancelled and signals its worker, if any.
+   *
+   * @returns The pending promises of the active tasks.
+   */
+  private cancelActiveTasks(): Array<Promise<IndexTaskResult>> {
+    const active: Array<Promise<IndexTaskResult>> = [];
+
+    for (const slot of this.slots) {
+      const taskIds: number[] = [];
+
+      for (const task of slot.tasks) {
+        task.cancelRequested = true;
+        active.push(task.promise);
+
+        if (slot.worker && task.workerTaskId !== null) {
+          taskIds.push(task.workerTaskId);
+        }
+      }
+
+      if (slot.worker && taskIds.length > 0) {
+        slot.worker.postMessage({ type: 'cancel', taskIds });
+      }
+    }
+
+    return active;
+  }
+
+  /**
+   * Waits for active tasks to settle, bounded by a timeout.
+   *
+   * @param tasks - Task promises to await.
+   * @param timeoutMs - Maximum time to wait, in milliseconds.
+   * @returns `true` when every task settled, `false` on timeout.
+   */
+  private async waitForTasks(
+    tasks: Array<Promise<IndexTaskResult>>,
+    timeoutMs: number,
+  ): Promise<boolean> {
+    if (tasks.length === 0) return true;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const timeout = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+      timer.unref?.();
+    });
+
+    const settled = Promise.allSettled(tasks).then(() => true);
+    const result = await Promise.race([settled, timeout]);
+
+    if (timer) clearTimeout(timer);
+
+    return result;
   }
 
   private notifyIdle(): void {

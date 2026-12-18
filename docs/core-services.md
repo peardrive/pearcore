@@ -29,6 +29,17 @@ The public API is assembled in `src/core.ts` and exposed through the `createCore
 
 <br>
 
+## Manager lifecycle
+
+`initializeManagers()` returns the manager instances together with the lifecycle they own:
+
+- `managers.start(session)` - installs the authenticated session (credentials, account and database handles), then starts peer discovery, space file management, and message-history reconciliation.
+- `managers.stop()` - tears down the peer network, stops the managers started by `start()`, closes the account database, resets the session, and clears account-scoped state such as the space file list.
+
+Account authentication and logout only delegate to these methods, so the startup and shutdown order lives in one place.
+
+<br>
+
 ## Related documentation
 
 - [Accounts](/accounts)
