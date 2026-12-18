@@ -1,7 +1,7 @@
 name: Release
 
-# Every push to main is a release: a merged `develop -> main` release PR, a
-# hotfix, or a re-run of this workflow. The job builds the installable package,
+# Every push to main is a release: a merged `develop -> main` release PR, or a
+# re-run of this workflow. The job builds the installable package,
 # smoke-tests it, tags the commit v<package.json version>, publishes the package
 # to npm, and creates a GitHub Release whose notes are that version's section of
 # CHANGELOG.md, with the package tarball attached.
