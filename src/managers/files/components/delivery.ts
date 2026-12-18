@@ -1,7 +1,7 @@
 import type { FileHandle } from 'node:fs/promises';
 import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
 import * as MESSAGES from '@/constants/messages.js';
-import { hexToUint8, hex, randomNonce } from '@/utils/crypto';
+import { hexToUint8, hex, randomNonce } from '@/utils/crypto.js';
 import { getFileChunk } from '@/utils/files';
 import { getErrorMessage } from '@/utils/general.js';
 import { FrameTypes } from '@/managers/multiplexer.js';

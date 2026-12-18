@@ -12,10 +12,10 @@ import {
   hex,
   hexToUint8,
   hash,
-} from '@/utils/crypto';
+} from '@/utils/crypto.js';
 import { getRandomPort } from '../../helpers/general.js';
 import type Hyperswarm from 'hyperswarm';
-import type { KeyPair } from '@/utils/crypto';
+import type { KeyPair } from '@/utils/crypto.js';
 
 describe('P2P networking', () => {
   describe('getIPv4', () => {

@@ -2,7 +2,7 @@
 import * as EVENTS from '@/constants/events.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { stripIds, now } from '@/utils/general.js';
-import { hexToUint8, signJSON } from '@/utils/crypto';
+import { hexToUint8, signJSON } from '@/utils/crypto.js';
 import {
   buildProfilePayload,
   createProfile,

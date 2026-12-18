@@ -1,7 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import * as EVENTS from '@/constants/events.js';
 import { createChild } from '@/logger.js';
-import { hexToUint8 } from '@/utils/crypto';
+import { hexToUint8 } from '@/utils/crypto.js';
 import type { SocketManager } from '@/managers/sockets.js';
 import type {
   MuxConnectionInfo,

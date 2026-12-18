@@ -15,7 +15,7 @@ import {
 } from '@/utils/files';
 import { entries, getErrorMessage } from '@/utils/general.js';
 import { parseFilePath } from '@/utils/parsers.js';
-import { hex, randomNonce } from '@/utils/crypto';
+import { hex, randomNonce } from '@/utils/crypto.js';
 import type { SpaceRecord } from '@/utils/space.js';
 import type { Database } from '@/types/database.js';
 import type { SessionManager } from '@/managers/session.js';

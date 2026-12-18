@@ -24,8 +24,8 @@ import {
   hex,
   u64,
   hexToUint8,
-  utf8ToBytes,
-} from '@/utils/crypto';
+} from '@/utils/crypto.js';
+import { utf8ToBytes } from '@noble/hashes/utils.js';
 import type { Database } from '@/types/database.js';
 
 const MESSAGE_ID_BYTES = 32;

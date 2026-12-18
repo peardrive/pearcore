@@ -7,7 +7,7 @@ import {
   makeTempDir,
 } from '../../../../helpers/general.js';
 import { MockCoreFactory } from '../../../../helpers/mock.js';
-import { hex, hexToUint8, randomNonce } from '@/utils/crypto';
+import { hex, hexToUint8, randomNonce } from '@/utils/crypto.js';
 
 describe('FileContentDeliveryManager', () => {
   let factory: MockCoreFactory;

@@ -6,7 +6,7 @@ import {
   INDEX_BLOCK_SIZE,
 } from '@/constants/global.js';
 import { getFileMetaHashFromStat } from '@/utils/files/metadata.js';
-import { hash } from '@/utils/crypto';
+import { hash } from '@/utils/crypto.js';
 import {
   buildMerkleTreeFromLeafHashes,
   getLeafCount,

@@ -3,7 +3,7 @@ import { isFunction } from '@/utils/general.js';
 import { getSpaceTopicHash } from '@/utils/space.js';
 import { createSpaceMessage, encryptPayload } from '@/utils/protocol';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
-import { encryptJSON, hex, randomNonce } from '@/utils/crypto';
+import { encryptJSON, hex, randomNonce } from '@/utils/crypto.js';
 import { SpaceInstance } from '@/services/space.js';
 import {
   flushMessageRecords,

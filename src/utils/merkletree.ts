@@ -1,5 +1,5 @@
 import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
-import { hash, hex, hexToBuffer } from '@/utils/crypto';
+import { hash, hex, hexToBuffer } from '@/utils/crypto.js';
 import type { ValidationResult } from '@/utils/validation.js';
 import {
   isNull,

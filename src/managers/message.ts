@@ -4,7 +4,7 @@ import type { Logger } from 'pino';
 import * as EVENTS from '@/constants/events.js';
 import * as MESSAGES from '@/constants/messages.js';
 import { calculateMessageSize } from '@/utils/general.js';
-import { hex } from '@/utils/crypto';
+import { hex } from '@/utils/crypto.js';
 import { parseJSON } from '@/utils/parsers.js';
 import { FrameTypes } from '@/managers/multiplexer.js';
 import type {

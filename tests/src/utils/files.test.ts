@@ -25,7 +25,7 @@ import {
   closeFile,
 } from '@/utils/system.js';
 import { validateHexString } from '@/utils/general.js';
-import { hex, hash } from '@/utils/crypto';
+import { hex, hash } from '@/utils/crypto.js';
 import {
   createfileRegistryRecord,
   createDownloadRecord,

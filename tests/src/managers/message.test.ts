@@ -11,7 +11,7 @@ import {
 } from '../../helpers/general.js';
 import { MockCoreFactory } from '../../helpers/mock.js';
 import { BaseProtocolHandler } from '@/protocols/base.js';
-import { hex, hexToUint8, randomNonce } from '@/utils/crypto';
+import { hex, hexToUint8, randomNonce } from '@/utils/crypto.js';
 import { getSpaceTopicHash } from '@/utils/space.js';
 import { queryMessageRecord } from '@/utils/message.js';
 

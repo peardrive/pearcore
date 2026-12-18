@@ -12,7 +12,7 @@ import {
   randomNonce,
   hex,
   hexToUint8,
-} from '@/utils/crypto';
+} from '@/utils/crypto.js';
 import { isString, now } from '@/utils/general.js';
 
 /** Contents of `{root}/{username}/.account/meta.json`, as written by addAccount. */

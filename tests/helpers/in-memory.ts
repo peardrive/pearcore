@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { hex } from '@/utils/crypto';
+import { hex } from '@/utils/crypto.js';
 import type {
   PeerConnectionInfo,
   PeerNetwork,

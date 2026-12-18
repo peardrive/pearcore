@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { hex, signJSON } from '@/utils/crypto';
+import { hex, signJSON } from '@/utils/crypto.js';
 import {
   spaces,
   broadcastWhitelist,

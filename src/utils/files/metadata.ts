@@ -2,7 +2,7 @@ import os from 'os';
 import path from 'path';
 import type { Stats } from 'node:fs';
 import type fs from 'fs/promises';
-import { canonicalStringify, hash, hex } from '@/utils/crypto';
+import { canonicalStringify, hash, hex } from '@/utils/crypto.js';
 import type { ValidationResult } from '@/utils/validation.js';
 import { closeFile, readFile } from '@/utils/system.js';
 import { isDefined, isString } from '@/utils/general.js';

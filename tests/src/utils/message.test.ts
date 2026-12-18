@@ -10,7 +10,7 @@ import {
   now,
   validateHexString,
 } from '@/utils/general.js';
-import { hex, randomNonce } from '@/utils/crypto';
+import { hex, randomNonce } from '@/utils/crypto.js';
 import { createSpaceForPublicKey } from '@/utils/space.js';
 import {
   createMessageRecord,

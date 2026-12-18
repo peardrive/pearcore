@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi } from 'vitest';
 import * as MESSAGES from '@/constants/messages.js';
-import { hexToUint8 } from '@/utils/crypto';
+import { hexToUint8 } from '@/utils/crypto.js';
 import { BaseProtocolHandler } from '@/protocols/base.js';
 import type { EnforcementResult } from '@/protocols/base.js';
 import type { ProtocolContext } from '@/protocols/shared/context.js';

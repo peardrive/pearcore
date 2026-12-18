@@ -7,7 +7,7 @@ import fs from 'fs/promises';
 import { createWriteStream } from 'fs';
 import EventEmitter, { once } from 'node:events';
 import { randomFillSync } from 'crypto';
-import * as cryptoUtils from '@/utils/crypto';
+import * as cryptoUtils from '@/utils/crypto.js';
 import { createDatabase } from '@/database/database.js';
 import {
   buildSpacePayload,

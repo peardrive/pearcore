@@ -13,7 +13,7 @@ import {
   createSpaceMessage,
   encryptPayload,
 } from '@/utils/protocol';
-import { hex, randomNonce } from '@/utils/crypto';
+import { hex, randomNonce } from '@/utils/crypto.js';
 import { now } from '@/utils/general.js';
 
 /**

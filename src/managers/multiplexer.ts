@@ -1,5 +1,5 @@
 import { createChild } from '@/logger.js';
-import { hex } from '@/utils/crypto';
+import { hex } from '@/utils/crypto.js';
 import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { SocketLike } from '@/types/socket.js';
