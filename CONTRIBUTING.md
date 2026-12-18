@@ -1,16 +1,18 @@
 # Contributing to PearCore
 
-Thanks for helping improve PearCore. This guide covers local setup, the GitFlow
-branch model, commit and pull request conventions, and the release-impact
-changesets we require.
+Thanks for taking the time to help with PearCore. This guide covers local setup,
+the GitFlow branch model, commit and pull request conventions, and the changesets
+we use to keep releases predictable.
 
 <br>
 
 ## Requirements
 
+You'll need:
+
 - Node.js 22 or newer
 - Git
-- A C/C++ toolchain if your platform has no prebuilt binaries for
+- A C/C++ toolchain if your platform doesn't have prebuilt binaries for
   `better-sqlite3` or `sqlite3`
 
 <br>
@@ -23,16 +25,16 @@ cd pearcore
 npm install
 ```
 
-`npm install` runs the `prepare` script, which builds `dist/`.
+`npm install` also runs the `prepare` script, which builds `dist/`.
 
-Run every check in one go:
+To run every check at once:
 
 ```bash
 npm run precommit
 ```
 
-This runs the type check, builds the package, executes the Vitest suite once,
-and builds the documentation site.
+That runs the type checker, builds the package, runs the Vitest suite once, and
+builds the documentation site.
 
 <br>
 
@@ -48,14 +50,16 @@ npm run docs:preview
 
 ## Branch model (GitFlow)
 
-| Branch              | Created from | Merges into                                   | Purpose                                  |
-| ------------------- | ------------ | --------------------------------------------- | ---------------------------------------- |
+We use a fairly standard GitFlow setup:
+
+| Branch              | Created from | Merges into                                   | Purpose                                           |
+| ------------------- | ------------ | --------------------------------------------- | ------------------------------------------------- |
 | `main`              | —            | —                                             | Production; receives releases from `develop` only |
-| `develop`           | `main`       | —                                             | Integration branch and only PR target    |
-| `feature/<slug>`    | `develop`    | `develop`                                     | Features and non-urgent fixes            |
-| `docs/<slug>`       | `develop`    | `develop`                                     | Documentation and site changes           |
-| `release/<version>` | `develop`    | `develop`, then `develop` → `main`            | Stabilize and version a release          |
-| `hotfix/<version>`  | `main`       | `develop`, then `develop` → `main`            | Urgent production fixes                  |
+| `develop`           | `main`       | —                                             | Integration branch and only PR target             |
+| `feature/<slug>`    | `develop`    | `develop`                                     | Features and non-urgent fixes                     |
+| `docs/<slug>`       | `develop`    | `develop`                                     | Documentation and site changes                    |
+| `release/<version>` | `develop`    | `develop`, then `develop` → `main`            | Stabilize and version a release                   |
+| `hotfix/<version>`  | `main`       | `develop`, then `develop` → `main`            | Urgent production fixes                           |
 
 Branch names are lowercase and hyphen-separated:
 
@@ -67,13 +71,13 @@ release/0.3.0
 hotfix/0.2.1
 ```
 
-Never commit directly to `main` or `develop`.
+Please don't commit directly to `main` or `develop`. Both branches are protected.
 
 <br>
 
 ### First-time migration
 
-If `develop` does not exist yet:
+If the repository doesn't have a `develop` branch yet:
 
 ```bash
 git checkout main
@@ -82,20 +86,20 @@ git checkout -b develop
 git push -u origin develop
 ```
 
-Then set `develop` as the default branch in GitHub under **Settings → General**
-and apply the rulesets in `.github/rulesets/` (see
-[.github/rulesets/README.md](.github/rulesets/README.md)). Enable **Automatically
-delete head branches** under **Settings → General → Pull requests** so merged
-work branches are removed.
+Then make `develop` the default branch in GitHub under **Settings → General** and
+apply the rulesets in `.github/rulesets/` (the
+[README](.github/rulesets/README.md) has the commands). While you're there, turn
+on **Automatically delete head branches** under **Settings → General → Pull
+requests** so merged work branches don't pile up.
 
-Open pull requests against `develop`. `main` only receives release pull requests
+Open pull requests against `develop`. `main` only takes release pull requests
 from `develop`.
 
 <br>
 
 ## Commit messages
 
-This project follows [Conventional Commits](https://www.conventionalcommits.org/):
+We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```text
 <type>(<scope>): <summary>
@@ -108,7 +112,7 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - **summary** — imperative mood, lowercase, no trailing period, roughly 72
   characters or fewer
 
-Examples:
+A few examples:
 
 ```text
 feat(spaces): add sharelink expiration
@@ -118,7 +122,7 @@ test(messages): cover negentropy reconciliation
 chore(deps): bump hyperswarm to 4.16.0
 ```
 
-Mark breaking changes with `!` and a footer:
+Mark breaking changes with `!` and add a footer:
 
 ```text
 feat(api)!: rename core.space to core.spaces
@@ -130,12 +134,12 @@ BREAKING CHANGE: callers must use core.spaces; the previous method was removed.
 
 ## Release impact (changesets)
 
-Commit messages describe intent. Release impact is declared separately with
-[Changesets](https://github.com/changesets/changesets), so every change states
-its semver level explicitly and reviewably.
+Commit messages say what changed. Changesets say how much it matters for the
+published package. Keeping the two separate makes every semver decision explicit
+and easy to review.
 
-Every pull request must include a changeset file. Combined with squash merges,
-this means every commit on `develop` carries its own impact declaration.
+Every pull request needs a changeset file. Because we squash on `develop`, each
+commit there carries its own release note.
 
 Create one with:
 
@@ -143,7 +147,7 @@ Create one with:
 npm run changeset
 ```
 
-Select the `pearcore` package and a bump:
+Pick the `pearcore` package and a bump:
 
 | Bump    | Use it for                                                       | Example from 0.2.1 |
 | ------- | ---------------------------------------------------------------- | ------------------ |
@@ -152,45 +156,45 @@ Select the `pearcore` package and a bump:
 | `major` | Only when declaring the API stable (the 1.0.0 release)           | 1.0.0              |
 | empty   | No release: docs, CI, tests, or repository chores                | unchanged          |
 
-PearCore is pre-1.0, so `major` is reserved for the deliberate 1.0.0 release.
-Until that release, breaking changes ship as `minor`. A `major` changeset today
-would jump straight from `0.2.1` to `1.0.0` and declare the API stable by
-accident. When you do decide to stabilize, cut a `release/1.0.0` branch and use
-a `major` changeset there.
+PearCore is still pre-1.0, so `major` is reserved for the day we decide the API
+is stable. Until then, breaking changes ship as `minor`. A `major` changeset
+today would jump straight from `0.2.1` to `1.0.0` and quietly promise stability
+we haven't committed to. If you're preparing the 1.0.0 release, cut a
+`release/1.0.0` branch and use `major` there.
 
-For changes that do not affect the published package, create an empty
-changeset:
+For changes that don't affect the published package, create an empty changeset:
 
 ```bash
 npm run changeset -- --empty
 ```
 
-Commit the generated `.changeset/*.md` file with the rest of your change. Check
-it locally with:
+Commit the generated `.changeset/*.md` file with the rest of your change. You can
+check it locally with:
 
 ```bash
 npm run changeset:check
 ```
 
-CI runs the same check against the pull request base branch and fails when a
+CI runs the same check against the pull request's base branch and fails if a
 changeset is missing. It also runs `npm run changeset:guard`, which rejects a
 `major` bump while the package is below `1.0.0`.
 
-Do not edit the version in `package.json` or the changelog by hand. Changesets
-applies those during a release.
+Please don't edit the version in `package.json` or the changelog by hand.
+Changesets handles both during a release.
 
 <br>
 
 ## Pull requests
 
 - Target `develop`. `main` only accepts release pull requests from `develop`.
-- Use a Conventional Commit title, for example
+- Give the PR a Conventional Commit title, for example
   `feat(accounts): add BIP39 recovery`.
-- Describe what changed, why, and how you tested it.
+- Explain what changed, why, and how you tested it.
 - Link the issue the pull request closes.
-- Keep the pull request focused on one logical change.
-- `develop` requires squash merge, so the pull request title becomes the
-  commit on `develop`, and deletes the head branch after merging.
+- Keep the PR focused on one logical change. Smaller PRs are easier to review
+  and easier to revert.
+- `develop` enforces squash merges, so the PR title becomes the commit on
+  `develop`. The head branch is deleted after merging.
 - Wait for the `checks` and `changeset` CI jobs before merging.
 
 <br>
@@ -216,14 +220,17 @@ reaches `main`.
 You never tag a release by hand. See [RELEASE.md](RELEASE.md) for the full
 procedure, setup, and failure recovery.
 
-Hotfixes use the same release flow from a `hotfix/<version>` branch created
-from `main`, with a `patch` changeset. Squash-merge the hotfix into `develop`
-first, then open the `develop` → `main` release pull request.
+Hotfixes start from `main` on a `hotfix/<version>` branch and carry a `patch`
+changeset. Merge the hotfix into `develop` first, then open the usual
+`develop` → `main` release pull request. That keeps the rule for `main` simple:
+releases come from `develop`, and nowhere else.
 
 <br>
 
 ## Style notes
 
-- Keep formatting consistent with the file you are editing.
-- Update the documentation when behavior changes.
-- Do not commit `dist/`, local databases, logs, or environment files.
+- Match the formatting of the file you're editing.
+- If you change behavior, update the documentation in the same pull request.
+- Don't commit `dist/`, local databases, logs, or environment files.
+
+If something in this guide is unclear, open an issue or send a PR to improve it.
