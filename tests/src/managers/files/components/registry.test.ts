@@ -651,6 +651,40 @@ describe('LocalFileRegistry', () => {
     });
   });
 
+  describe('re-initialization', () => {
+    it('keeps the indexing slots and can reconcile again after stop', async () => {
+      await generateFileTreeRecord(db, {
+        fileSourcePath: filePath,
+        spacePath: '/',
+        spaceFilename: 'file.txt',
+        spaceId: 1,
+      });
+
+      await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
+
+      const indexing = localFileRegistry.indexing;
+      const slots = (indexing as any).slots;
+
+      await localFileRegistry.stop();
+
+      expect(indexing.pending).toBe(0);
+      expect(indexing.active).toBe(0);
+      expect((indexing as any).slots).toBe(slots);
+      expect(localFileRegistry.cooldowns.size).toBe(0);
+      expect(localFileRegistry.indexingInProgress.size).toBe(0);
+      expect(localFileRegistry.pendingAfterIndex.size).toBe(0);
+      expect(localFileRegistry.progressTrackers.size).toBe(0);
+
+      const addSpy = vi.spyOn(core.managers.spaceFileList, 'add');
+
+      await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
+
+      expect(addSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('watcher lifecycle', () => {
     it('should wait for in-flight watcher handlers before stop resolves', async () => {
       await localFileRegistry.init();

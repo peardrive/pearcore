@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { describe, it, beforeEach, afterEach, expect } from 'vitest';
+import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
 import { createCore } from '@/core';
 import { createAccount } from '@/utils/accounts.js';
 import { makeTempDir, cleanup } from '../../helpers/general.js';
@@ -84,6 +84,42 @@ describe('AccountService', () => {
     });
   });
 
+  describe('logout', () => {
+    it('should clear session data and stop throttling', async () => {
+      const username = 'me';
+      const password = 'me';
+      await core.accounts.create(username, password);
+      await core.accounts.authenticate(username, password);
+
+      core.managers.throttle.updateByMessage({ nonce: 'nonce' });
+      core.managers.throttle.addToQuarantine('peer-key');
+      core.managers.spaceFileList.spaceFileMap['space-topic'] = {
+        '/file.txt': {},
+      };
+      const { sqlite } = core.managers.session.getDatabase();
+
+      await core.accounts.logout();
+
+      expect(core.accounts.getCurrentState().state).toBe(
+        core.accounts.constructor.STATES.LOGIN_REQUIRED,
+      );
+      expect(core.managers.session.getCredentials()).toEqual({
+        publicKey: undefined,
+        secretKey: undefined,
+      });
+      expect(core.managers.session.getAccount()).toEqual({
+        username: undefined,
+        directory: undefined,
+      });
+      expect(core.managers.session.getBootstrapperEndpoint()).toBeUndefined();
+      expect(core.managers.throttle.messageNonceRecord.size).toBe(0);
+      expect(core.managers.throttle.frequencyRecord.size).toBe(0);
+      expect(core.managers.throttle.quarantine.size).toBe(0);
+      expect(core.managers.spaceFileList.get('space-topic')).toEqual({});
+      expect(sqlite.open).toBe(false);
+    });
+  });
+
   describe('authenticate', () => {
     it('should throw if username is invalid', async () => {
       await expect(core.accounts.authenticate('', 'pass')).rejects.toThrow();
@@ -119,6 +155,37 @@ describe('AccountService', () => {
       expect(login.publicKey).toBeDefined();
 
       await core.accounts.logout();
+    });
+
+    it('should start and stop managers through the lifecycle API', async () => {
+      const username = 'me';
+      const password = 'me';
+
+      await core.accounts.create(username, password);
+
+      const startSpies = [
+        vi.spyOn(core.managers.connection, 'init'),
+        vi.spyOn(core.managers.spaceFiles, 'init'),
+        vi.spyOn(core.managers.sync, 'init'),
+      ];
+
+      await core.accounts.authenticate(username, password);
+
+      for (const spy of startSpies) {
+        expect(spy).toHaveBeenCalledTimes(1);
+      }
+
+      const stopSpies = [
+        vi.spyOn(core.managers.connection, 'destroy'),
+        vi.spyOn(core.managers.spaceFiles, 'stop'),
+        vi.spyOn(core.managers.sync, 'stop'),
+      ];
+
+      await core.accounts.logout();
+
+      for (const spy of stopSpies) {
+        expect(spy).toHaveBeenCalledTimes(1);
+      }
     });
   });
 });

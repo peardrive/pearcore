@@ -113,4 +113,39 @@ describe('ThrottleManager', () => {
       expect(quarantineStatus).toBe(false);
     });
   });
+
+  describe('cleanup', () => {
+    it('should drop every tracked record on clear', async () => {
+      const managers = (await factory.createCore()).managers;
+      const peer = 'peer-key';
+
+      managers.throttle.updateByMessage({ nonce: 'nonce-1' });
+      managers.throttle.updateByFrequency(peer);
+      managers.throttle.addToQuarantine(peer);
+
+      managers.throttle.clear();
+
+      expect(managers.throttle.messageNonceRecord.size).toBe(0);
+      expect(managers.throttle.frequencyRecord.size).toBe(0);
+      expect(managers.throttle.quarantine.size).toBe(0);
+      expect(managers.throttle.shouldBeThrottledByFrequency(peer)).toBe(false);
+    });
+
+    it('should stop the periodic timer and restart it on start', async () => {
+      const managers = (await factory.createCore()).managers;
+      const throttle = managers.throttle as unknown as {
+        timer: ReturnType<typeof setInterval> | null;
+        stop(): void;
+        start(): void;
+      };
+
+      throttle.stop();
+
+      expect(throttle.timer).toBeNull();
+
+      throttle.start();
+
+      expect(throttle.timer).not.toBeNull();
+    });
+  });
 });

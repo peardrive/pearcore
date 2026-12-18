@@ -19,6 +19,7 @@ export class ThrottleManager {
   messageNonceRecord: Set<string>;
   frequencyRecord: Map<string, number>;
   quarantine: Map<string, number>;
+  private timer: ReturnType<typeof setInterval> | null;
 
   constructor(_emitter: unknown, managers: ThrottleManagerDependencies) {
     this.sessionManager = managers.sessionManager;
@@ -26,8 +27,9 @@ export class ThrottleManager {
     this.messageNonceRecord = new Set<string>();
     this.frequencyRecord = new Map<string, number>();
     this.quarantine = new Map<string, number>();
+    this.timer = null;
 
-    setInterval(() => this.clearFrequencyRecords(), 1000);
+    this.start();
   }
 
   get db() {
@@ -140,10 +142,33 @@ export class ThrottleManager {
   }
 
   /**
+   * Starts the periodic frequency reset. Safe to call after {@link stop}.
+   */
+  start(): void {
+    if (this.timer) return;
+
+    this.timer = setInterval(() => this.clearFrequencyRecords(), 1000);
+    this.timer.unref?.();
+  }
+
+  /**
    * Clear all frequency counters and message records at once.
    */
   clear(): void {
-    this.clearFrequencyRecords();
+    this.frequencyRecord.clear();
     this.clearMessageRecords();
+    this.quarantine.clear();
+  }
+
+  /**
+   * Stops the periodic reset timer and drops every tracked record.
+   */
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+
+    this.clear();
   }
 }
