@@ -23,11 +23,11 @@ import type { MessageManager } from '@/managers/message.js';
 import type { ConnectionManager } from '@/managers/connection.js';
 import type { SpaceFileListManager } from '@/managers/files/files.js';
 import type { FilePipelineManager } from '@/managers/files/components/pipelines.js';
-import { ProviderList } from '@/managers/files/components/providers.js';
-import { SpaceTreePuller } from '@/managers/files/components/trees.js';
-import type { SpaceFileTreeResponseMessage } from '@/managers/files/components/trees.js';
-import { LeafDeliveryScheduler } from '@/managers/files/components/scheduler.js';
-import { SequentialWriter } from '@/managers/files/components/writer.js';
+import { ProviderList } from '@/managers/files/components/transfer/providers.js';
+import { SpaceTreePuller } from '@/managers/files/components/transfer/trees.js';
+import type { SpaceFileTreeResponseMessage } from '@/managers/files/components/transfer/trees.js';
+import { LeafDeliveryScheduler } from '@/managers/files/components/transfer/scheduler.js';
+import { SequentialWriter } from '@/managers/files/components/transfer/writer.js';
 import { ProgressTracker } from '@/managers/files/components/progress.js';
 import type { ProgressSnapshot } from '@/managers/files/components/progress.js';
 
@@ -85,6 +85,9 @@ export class SpaceDownloadTask {
   // state
   downloadComplete: boolean;
   _finishing: boolean;
+  paused: boolean;
+  _started: boolean;
+  _pausePromise: Promise<void> | null;
   _onCompleteCallback: (() => void) | null;
 
   // identity
@@ -103,6 +106,7 @@ export class SpaceDownloadTask {
   nextExpectedLeaf: number;
   heartbeatTimer: ReturnType<typeof setInterval> | null;
   _heartbeatRunning: boolean;
+  _heartbeatPromise: Promise<void> | null;
 
   _onProviderEvent: (() => void) | null;
   _onTreeResponse: ((context: SpaceFileTreeResponseEvent) => void) | null;
@@ -126,6 +130,9 @@ export class SpaceDownloadTask {
     // state
     this.downloadComplete = false;
     this._finishing = false;
+    this.paused = false;
+    this._started = false;
+    this._pausePromise = null;
     this._onCompleteCallback = null;
 
     // identity
@@ -145,6 +152,7 @@ export class SpaceDownloadTask {
 
     this.heartbeatTimer = null;
     this._heartbeatRunning = false;
+    this._heartbeatPromise = null;
 
     this._onProviderEvent = null;
     this._onTreeResponse = null;
@@ -359,7 +367,10 @@ export class SpaceDownloadTask {
       );
     }
 
-    const onProviderEvent = () => this.providerList?.refresh();
+    const onProviderEvent = () => {
+      if (this.paused) return;
+      this.providerList?.refresh();
+    };
     const onTreeResponse = ({ message }: SpaceFileTreeResponseEvent) =>
       this.onTreeResponse(message).catch((err: unknown) => logger.warn(err));
     const onHashList = (context: SpaceHashListEvent) =>
@@ -373,16 +384,129 @@ export class SpaceDownloadTask {
     this.emitter.on(EVENTS.SpaceFileTreeResponse, onTreeResponse);
     this.emitter.on(EVENTS.SpaceHashList, onHashList);
 
+    this._started = true;
     this.providerList!.refresh();
 
     await this.heartbeat();
+    this._startHeartbeatTimer();
+  }
+
+  _startHeartbeatTimer() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+
     this.heartbeatTimer = setInterval(
       () => this.heartbeat(),
       this.heartbeatIntervalMs,
     );
   }
 
+  /**
+   * Pause network activity for this download while keeping its in-memory state.
+   *
+   * Active providers receive content cancel requests, undelivered leaf ranges
+   * return to the scheduler queue, pending tree requests are dropped, and the
+   * heartbeat that periodically requests trees is stopped. The task remains in
+   * memory with its tree, progress, writer and open temporary file handle so it
+   * can continue where it left off when resumed.
+   */
+  async pause() {
+    if (
+      this.paused ||
+      !this._started ||
+      this.downloadComplete ||
+      this._finishing
+    ) {
+      return;
+    }
+
+    this.paused = true;
+
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+
+    const operation = (async () => {
+      this.puller?.setSuspended(true);
+
+      // Let an in-flight heartbeat settle before detaching assignments so the
+      // scheduler cannot requeue the same range from both sides.
+      if (this._heartbeatPromise) {
+        await this._heartbeatPromise;
+      }
+
+      await this.scheduler?.cancelAll();
+    })();
+
+    this._pausePromise = operation;
+    try {
+      await operation;
+    } finally {
+      if (this._pausePromise === operation) {
+        this._pausePromise = null;
+      }
+    }
+  }
+
+  /**
+   * Resume a paused download by restarting tree requests and delivery
+   * scheduling. Providers are refreshed and the heartbeat runs immediately.
+   */
+  async resume() {
+    if (
+      !this.paused ||
+      !this._started ||
+      this.downloadComplete ||
+      this._finishing
+    ) {
+      return;
+    }
+
+    // Wait for any cancellation still being sent before resuming requests.
+    if (this._pausePromise) {
+      await this._pausePromise;
+    }
+
+    if (
+      !this.paused ||
+      !this._started ||
+      this.downloadComplete ||
+      this._finishing
+    ) {
+      return;
+    }
+
+    this.paused = false;
+    this.puller?.setSuspended(false);
+    this.providerList?.refresh();
+
+    await this.heartbeat();
+
+    if (
+      this.paused ||
+      !this._started ||
+      this.downloadComplete ||
+      this._finishing
+    ) {
+      return;
+    }
+
+    this._startHeartbeatTimer();
+  }
+
+  /** Whether this download is currently paused. */
+  isPaused() {
+    return this.paused;
+  }
+
   async stop() {
+    this._started = false;
+    this.paused = false;
+    this.puller?.setSuspended(false);
+
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
@@ -414,6 +538,7 @@ export class SpaceDownloadTask {
    * @param params.topics - Provider's subscribed topics
    */
   async onSpaceHashList({ message, topics }: SpaceHashListEvent) {
+    if (this.paused) return;
     if (!this.providerList!.has(message.publicKey)) return;
     if (!topics.includes(this.topic!)) return;
 
@@ -428,6 +553,8 @@ export class SpaceDownloadTask {
    * @param message - Received SpaceFileTreeResponse message
    */
   async onTreeResponse(message: SpaceFileTreeResponseMessage) {
+    if (this.paused) return;
+
     const result = this.puller!.verify(message);
     if (!result.succeed) return;
 
@@ -524,7 +651,7 @@ export class SpaceDownloadTask {
    * @param publicKey - Public key of the provider that sent the chunk.
    */
   async handleChunk(leafIndex: number, chunk: Buffer, publicKey: string) {
-    if (this.downloadComplete || this._finishing) return;
+    if (this.paused || this.downloadComplete || this._finishing) return;
 
     const height = this.tree!.levels.length - 1;
     const leafHashes = this.tree!.levels[height];
@@ -537,9 +664,14 @@ export class SpaceDownloadTask {
     // but not the total completion percentage.
     this.tracker.record(publicKey, staged);
 
-    if (!staged) return;
-
+    // The chunk matches the tree, so the provider delivered it even when the
+    // writer already had the leaf (for example a leaf re-requested after pause).
     this.scheduler!.markDelivered(leafIndex);
+
+    if (!staged) {
+      if (!this.paused) this.scheduler!.assign();
+      return;
+    }
 
     const { status } = await this.writer!.flush();
     if (status === 'complete') {
@@ -547,6 +679,7 @@ export class SpaceDownloadTask {
       return;
     }
 
+    if (this.paused) return;
     this.scheduler!.assign();
   }
 
@@ -554,26 +687,47 @@ export class SpaceDownloadTask {
    * Internal scheduled callback to process tree adoption and delivery scheduling.
    */
   async heartbeat() {
-    if (this._heartbeatRunning || this.downloadComplete || this._finishing)
+    if (
+      this._heartbeatRunning ||
+      this.paused ||
+      this.downloadComplete ||
+      this._finishing
+    ) {
       return;
+    }
     this._heartbeatRunning = true;
 
+    const run = this._runHeartbeat().finally(() => {
+      this._heartbeatRunning = false;
+      if (this._heartbeatPromise === run) {
+        this._heartbeatPromise = null;
+      }
+    });
+    this._heartbeatPromise = run;
+
+    await run;
+  }
+
+  async _runHeartbeat() {
     try {
       this.providerList!.refresh();
 
       for (const [publicKey, info] of this.providerList!.entries()) {
+        if (this.paused) return;
         if (this.puller!.shouldRequest(publicKey, info, this.leafCount)) {
           await this.puller!.request(publicKey);
         }
       }
 
+      if (this.paused) return;
+
       await this.scheduler!.reclaimStalled();
+
+      if (this.paused) return;
       this.scheduler!.assign();
     } catch (error) {
       console.log(error);
       logger.warn(error);
-    } finally {
-      this._heartbeatRunning = false;
     }
   }
 

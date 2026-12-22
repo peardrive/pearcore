@@ -12,6 +12,7 @@ import {
 } from '@/utils/system.js';
 import { generateMerkleTree } from '@/utils/merkletree.js';
 import { parseFilePath } from '@/utils/parsers.js';
+import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
 
 describe('SpaceDownloadTask', () => {
   const SPACE_FILE_PATH = '/document.txt';
@@ -110,7 +111,7 @@ describe('SpaceDownloadTask', () => {
     );
 
     const size = await getFileSize(downloadFinalPath);
-    const handler = await createReadStream(downloadFinalPath);
+    const handler = createFileStream(downloadFinalPath, DEFAULT_CHUNK_SIZE);
     const { rootHash: finalRootHash } = await generateMerkleTree({
       stream: handler,
       size,
@@ -122,4 +123,82 @@ describe('SpaceDownloadTask', () => {
     expect(finalRootHash).toBe(rootHash);
     expect(progress.percent).toBe(100);
   });
+
+  it(
+    'should pause network activity and resume the download',
+    { timeout: 20000 },
+    async () => {
+      const spaceFileManager = downloaderCore.managers.spaceFiles;
+      const session = downloaderCore.managers.session;
+      session.set('download.assignedChunkSize', 1);
+
+      const pausedDestination = path.join(
+        temporaryDirectory,
+        'downloaded-paused.bin',
+      );
+
+      const downloadTask = spaceFileManager.createDownloadTask();
+      const key = spaceFileManager.generateDownloadKey();
+      spaceFileManager.downloadTasks.set(key, downloadTask);
+      downloadTask.setKey(key);
+
+      await downloadTask.setTask({
+        space,
+        spaceFilePath: SPACE_FILE_PATH,
+        rootHash,
+        finalDestination: pausedDestination,
+      });
+
+      let pausePromise: Promise<void> | null = null;
+      let pausedAt: number | null = null;
+
+      downloadTask.onProgress((snapshot: any) => {
+        if (
+          !pausePromise &&
+          snapshot.percent !== null &&
+          snapshot.percent > 0 &&
+          snapshot.percent < 100
+        ) {
+          pausedAt = snapshot.percent;
+          pausePromise = downloadTask.pause();
+        }
+      });
+
+      await downloadTask.start();
+
+      await vi.waitFor(
+        () => {
+          expect(pausePromise).not.toBeNull();
+        },
+        { timeout: 10000, interval: 50 },
+      );
+
+      expect(downloadTask.isPaused()).toBe(true);
+      expect(downloadTask.downloadComplete).toBe(false);
+      expect(downloadTask.heartbeatTimer).toBeNull();
+      expect(downloadTask.scheduler.assignments.size).toBe(0);
+      expect(downloadTask.puller.isSuspended()).toBe(true);
+
+      const progressWhilePaused = downloadTask.getProgress().percent;
+      expect(progressWhilePaused).toBe(pausedAt);
+
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(downloadTask.getProgress().percent).toBe(progressWhilePaused);
+      expect(downloadTask.downloadComplete).toBe(false);
+
+      await downloadTask.resume();
+
+      expect(downloadTask.isPaused()).toBe(false);
+      expect(downloadTask.puller.isSuspended()).toBe(false);
+
+      await vi.waitFor(
+        () => {
+          expect(downloadTask.downloadComplete).toBe(true);
+        },
+        { timeout: 15000, interval: 100 },
+      );
+
+      expect(downloadTask.getProgress().percent).toBe(100);
+    },
+  );
 });
