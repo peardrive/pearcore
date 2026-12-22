@@ -2,7 +2,7 @@
 import path from 'path';
 import * as EVENTS from '@/constants/events.js';
 import * as MESSAGES from '@/constants/messages.js';
-import { describe, it, beforeEach, afterEach, expect } from 'vitest';
+import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
 import {
   createSpaceForPublicKey,
   getSpace,
@@ -10,6 +10,7 @@ import {
   upsertSpace,
 } from '@/utils/space.js';
 import {
+  createSpaceFileContentCancelMessage,
   createSpaceFileContentRequestMessage,
   createSpaceFileEventMessage,
   createSpaceFileRecordSignature,
@@ -636,5 +637,153 @@ describe('Space File Protocols', () => {
     });
   });
 
-  describe('SpaceFileContentCancel');
+  describe('SpaceFileContentCancel', () => {
+    let root: any = null;
+    let filePath: any = null;
+    let spacePath = '/root';
+    let spaceFilename = 'tempfile';
+    let leafCount: any = null;
+    let testKey: any = null;
+
+    beforeEach(async () => {
+      root = await makeTempDir();
+      filePath = path.join(root, 'tempfile');
+      await generateRandomFile(filePath, 4); // 4 MB - 16 chunks
+
+      const result = await generateFileTreeRecord(primaryDB, {
+        fileSourcePath: filePath,
+        spacePath,
+        spaceFilename,
+        spaceId: 1,
+      });
+
+      leafCount = result.leafCount;
+      testKey = 'b'.repeat(24);
+    });
+
+    afterEach(async () => {
+      await cleanup(root);
+    });
+
+    it('stops provider delivery after the provider processes the cancellation message', async () => {
+      const deliveryManager = primary.managers.spaceFiles.deliveryManager;
+      const sendSpy = vi.spyOn(deliveryManager, 'sendStreamToSocket');
+
+      const received: Array<{
+        leafIndex: number;
+        chunk: Buffer;
+        publicKey: string;
+      }> = [];
+      let cancelPromise: Promise<void> | null = null;
+
+      const cancelMessage = await createSpaceFileContentCancelMessage({
+        topic: spaceTopicHash,
+        downloadKey: testKey,
+        publicKey: secondary.publicKey,
+        secretKey: secondary.secretKey,
+      });
+
+      let resolveCancelProcessed: (() => void) | null = null;
+      const cancelProcessed = new Promise<void>((resolve) => {
+        resolveCancelProcessed = resolve;
+      });
+      
+      const onProviderCancel = () => resolveCancelProcessed?.();
+      primary.emitter.once(EVENTS.SpaceFileContentCancel, onProviderCancel);
+
+      const stubTask = {
+        handleChunk: async (
+          leafIndex: number,
+          chunk: Buffer,
+          publicKey: string,
+        ) => {
+          received.push({ leafIndex, chunk, publicKey });
+
+          if (!cancelPromise) {
+            // Cancel as soon as the requester sees the first chunk while the
+            // provider still has many leaves left to deliver.
+            cancelPromise = deliverMessage(primary, secondary, cancelMessage);
+          }
+        },
+        stop: async () => {},
+      };
+      secondary.managers.spaceFiles.downloadTasks.set(testKey, stubTask);
+
+      try {
+        const requestMessage = await createSpaceFileContentRequestMessage({
+          topic: spaceTopicHash,
+          spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+          leafStart: 0,
+          leafStop: leafCount - 1,
+          downloadKey: testKey,
+          publicKey: secondary.publicKey,
+          secretKey: secondary.secretKey,
+        });
+
+        await deliverMessage(primary, secondary, requestMessage);
+        const deliveryResultPromise =
+          primary.managers.spaceFiles.waitForDeliveryTask(testKey);
+
+        await vi.waitFor(() => {
+          expect(received.length).toBeGreaterThan(0);
+        });
+        expect(cancelPromise).not.toBeNull();
+        await cancelPromise;
+        await cancelProcessed;
+
+        const sendsAtCancel = sendSpy.mock.calls.length;
+        expect(sendsAtCancel).toBeGreaterThan(0);
+        expect(sendsAtCancel).toBeLessThan(leafCount);
+
+        const deliveryResult = await deliveryResultPromise;
+        expect(deliveryResult.succeed).toBe(false);
+        expect(deliveryResult.reason).toMatch(/aborted/i);
+
+        await factory.settle();
+        await vi.waitFor(() => {
+          expect(received.length).toBe(sendsAtCancel);
+        });
+
+        // No further leaves were sent after cancellation was processed.
+        expect(sendSpy.mock.calls.length).toBe(sendsAtCancel);
+        expect(received.length).toBeLessThan(leafCount);
+
+        // The provider peer received and processed the cancellation message.
+        const cancelMessages = inboxOf(primary).of(
+          EVENTS.SpaceFileContentCancel,
+          secondary,
+        );
+        expect(cancelMessages).toHaveLength(1);
+        expect(cancelMessages[0].message.payload.key).toBe(testKey);
+
+        expect(deliveryManager.deliveryTasksByKey.has(testKey)).toBe(false);
+        expect(primary.managers.spaceFiles.pipelines.has(filePath)).toBe(false);
+
+        // Chunks delivered before the cancellation form a valid prefix.
+        const fileHandler = await openFile(filePath);
+        const stats = await fileHandler.stat();
+        try {
+          for (let index = 0; index < received.length; index++) {
+            const delivered = received[index];
+            expect(delivered.leafIndex).toBe(index);
+            expect(delivered.publicKey).toBe(primary.publicKey);
+
+            const expectedChunk = await getFileChunk(
+              fileHandler,
+              stats.size,
+              index,
+              DEFAULT_CHUNK_SIZE,
+            );
+            expect(delivered.chunk).toEqual(expectedChunk);
+          }
+        } finally {
+          await closeFile(fileHandler);
+        }
+      } finally {
+        primary.emitter.off(EVENTS.SpaceFileContentCancel, onProviderCancel);
+        secondary.managers.spaceFiles.downloadTasks.delete(testKey);
+        sendSpy.mockRestore();
+      }
+    });
+  });
 });

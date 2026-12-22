@@ -492,6 +492,34 @@ export class SpaceFileManager {
   }
 
   /**
+   * Pause an active download task while keeping it in memory.
+   *
+   * @param key - Download task key.
+   * @returns `true` when the task exists and was paused.
+   */
+  async pauseDownloadTask(key: string) {
+    const task = this.downloadTasks.get(key);
+    if (!task) return false;
+
+    await task.pause();
+    return true;
+  }
+
+  /**
+   * Resume a paused download task.
+   *
+   * @param key - Download task key.
+   * @returns `true` when the task exists and was resumed.
+   */
+  async resumeDownloadTask(key: string) {
+    const task = this.downloadTasks.get(key);
+    if (!task) return false;
+
+    await task.resume();
+    return true;
+  }
+
+  /**
    * Creates a new file-content delivery task.
    * @param params - Delivery task parameters.
    */

@@ -538,9 +538,10 @@ describe('Space operations', () => {
       const baseTimestamp = now();
 
       for (let i = 0; i < 3; i++) {
-        let payload = await buildTestSpacePayload({
+        const payload = await buildTestSpacePayload({
           spaceName: `order-${i}`,
           publicKey: pubA,
+          timestamp: baseTimestamp + i,
         });
         await createSpace(db, payload);
       }
