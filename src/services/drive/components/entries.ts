@@ -7,7 +7,6 @@ export class GenericFileEntry {
   [key: string]: any;
   _path;
   _spaceInstance;
-  _spaceFileListManager;
   _spaceFileManager;
   _sessionManager;
 
@@ -17,13 +16,11 @@ export class GenericFileEntry {
    * @param params - Entry parameters.
    * @param params.path - virtual space file path
    * @param params.spaceInstance - Associated space for the file hierarchy
-   * @param params.spaceFileListManager - the file-list manager instance
-   * @param params.spaceFileManager - the file manager instance.
+   * @param params.spaceFileManager - the space file manager instance.
    */
   constructor(params: any) {
     this._path = params.path;
     this._spaceInstance = params.spaceInstance;
-    this._spaceFileListManager = params.spaceFileListManager;
     this._spaceFileManager = params.spaceFileManager;
     this._sessionManager = params.sessionManager;
   }
@@ -46,7 +43,8 @@ export class GenericFileEntry {
    */
   get variants() {
     const topic = this._spaceInstance.topicHash;
-    const records = this._spaceFileListManager.get(topic)[this._path] || {};
+    const records =
+      this._spaceFileManager.getFileRecords(topic)[this._path] || {};
     return Object.keys(records);
   }
 
@@ -58,7 +56,8 @@ export class GenericFileEntry {
    */
   getProvidersForVariant(rootHash: string) {
     const topic = this._spaceInstance.topicHash;
-    const records = this._spaceFileListManager.get(topic)[this._path] || {};
+    const records =
+      this._spaceFileManager.getFileRecords(topic)[this._path] || {};
     const providersInfo = records[rootHash]?.peers || {};
     return Object.keys(providersInfo);
   }
@@ -109,7 +108,6 @@ export class LocalFileEntry extends GenericFileEntry {
    * @param params.path - virtual space file path
    * @param [params.registryId] - Local file registry ID.
    * @param params.spaceInstance - Associated space for the file hierarchy
-   * @param params.spaceFileListManager - the file-list manager instance
    * @param params.spaceFileManager - the file manager instance
    * @param params.sessionManager - session manager instance
    * @param params.fileSourcePath - absolute local file path backing this entry

@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { MockCoreFactory } from '../../../helpers/mock.js';
 import { exampleFileList, exampleFileStack } from '../../../helpers/samples.js';
 
-describe('SpaceFileListManager', () => {
+describe('FileRecords', () => {
   let factory: any = null;
   let core: any = null;
   let manager: any = null;
@@ -12,7 +12,7 @@ describe('SpaceFileListManager', () => {
     await factory.init();
 
     core = await factory.createCore();
-    manager = core.managers.spaceFileList;
+    manager = core.managers.spaceFiles;
   });
 
   afterEach(async () => {
@@ -21,7 +21,7 @@ describe('SpaceFileListManager', () => {
 
   describe('add', () => {
     it('should add new entry when nothing exists', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 'topic1',
         publicKey: 'peerA',
         path: '/file.txt',
@@ -30,7 +30,7 @@ describe('SpaceFileListManager', () => {
         signature: 'abc',
       });
 
-      const state = manager.get('topic1');
+      const state = manager.getFileRecords('topic1');
       expect(state).toEqual({
         '/file.txt': {
           abc123: {
@@ -41,7 +41,7 @@ describe('SpaceFileListManager', () => {
     });
 
     it('should add new path to an existing topic', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 'topic1',
         path: '/file1.txt',
         rootHash: 'abc',
@@ -49,7 +49,7 @@ describe('SpaceFileListManager', () => {
         timestamp: 1000,
       });
 
-      manager.add({
+      manager.addFileRecord({
         topic: 'topic1',
         path: '/file2.txt',
         rootHash: 'def',
@@ -57,14 +57,14 @@ describe('SpaceFileListManager', () => {
         timestamp: 2000,
       });
 
-      const state = manager.get('topic1');
+      const state = manager.getFileRecords('topic1');
       expect(state).toHaveProperty('/file1.txt');
       expect(state).toHaveProperty('/file2.txt');
       expect(Object.keys(state).length).toBe(2);
     });
 
     it('should add a new variant to an existing path', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 'topic1',
         path: '/file.txt',
         rootHash: 'abc',
@@ -73,7 +73,7 @@ describe('SpaceFileListManager', () => {
         signature: 'abc',
       });
 
-      manager.add({
+      manager.addFileRecord({
         topic: 'topic1',
         path: '/file.txt',
         rootHash: 'def',
@@ -82,7 +82,7 @@ describe('SpaceFileListManager', () => {
         signature: 'cba',
       });
 
-      const variants = manager.get('topic1')['/file.txt'];
+      const variants = manager.getFileRecords('topic1')['/file.txt'];
       expect(variants).toEqual({
         abc: { peers: { peerA: { timestamp: 1000, signature: 'abc' } } },
         def: { peers: { peerB: { timestamp: 2000, signature: 'cba' } } },
@@ -90,7 +90,7 @@ describe('SpaceFileListManager', () => {
     });
 
     it('should add a new peer to and existing variant', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 'topic1',
         path: '/file.txt',
         rootHash: 'abc',
@@ -99,7 +99,7 @@ describe('SpaceFileListManager', () => {
         signature: 'abc',
       });
 
-      manager.add({
+      manager.addFileRecord({
         topic: 'topic1',
         path: '/file.txt',
         rootHash: 'abc',
@@ -108,7 +108,7 @@ describe('SpaceFileListManager', () => {
         signature: 'cba',
       });
 
-      const variant = manager.get('topic1')['/file.txt']['abc'];
+      const variant = manager.getFileRecords('topic1')['/file.txt']['abc'];
       expect(variant.peers).toEqual({
         peerA: { timestamp: 1000, signature: 'abc' },
         peerB: { timestamp: 2000, signature: 'cba' },
@@ -116,7 +116,7 @@ describe('SpaceFileListManager', () => {
     });
 
     it('should update timestamp when incoming is newer', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/f',
         rootHash: 'rh',
@@ -124,7 +124,7 @@ describe('SpaceFileListManager', () => {
         timestamp: 1000,
         signature: 'abc',
       });
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/f',
         rootHash: 'rh',
@@ -133,14 +133,14 @@ describe('SpaceFileListManager', () => {
         signature: 'cba',
       });
 
-      const variant = manager.get('t')['/f']['rh'];
+      const variant = manager.getFileRecords('t')['/f']['rh'];
       expect(variant.peers).toEqual({
         pk: { timestamp: 2000, signature: 'cba' },
       });
     });
 
     it('should move peer to new variant when timestamp is newer', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/f',
         rootHash: 'old',
@@ -148,7 +148,7 @@ describe('SpaceFileListManager', () => {
         timestamp: 1000,
         signature: 'abc',
       });
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/f',
         rootHash: 'new',
@@ -157,7 +157,7 @@ describe('SpaceFileListManager', () => {
         signature: 'cba',
       });
 
-      const variants = manager.get('t')['/f'];
+      const variants = manager.getFileRecords('t')['/f'];
       expect(variants).toEqual({
         new: { peers: { pk: { timestamp: 2000, signature: 'cba' } } },
       });
@@ -165,7 +165,7 @@ describe('SpaceFileListManager', () => {
     });
 
     it('should ignore move when timestamp is older than existing variant', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/f',
         rootHash: 'new',
@@ -173,7 +173,7 @@ describe('SpaceFileListManager', () => {
         timestamp: 2000,
         signature: 'abc',
       });
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/f',
         rootHash: 'old',
@@ -182,7 +182,7 @@ describe('SpaceFileListManager', () => {
         signature: 'cba',
       });
 
-      const variants = manager.get('t')['/f'];
+      const variants = manager.getFileRecords('t')['/f'];
       expect(variants).toEqual({
         new: { peers: { pk: { timestamp: 2000, signature: 'abc' } } },
       });
@@ -191,7 +191,7 @@ describe('SpaceFileListManager', () => {
 
   describe('remove', () => {
     it('should remove peer from variation', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/f',
         rootHash: 'old',
@@ -200,14 +200,14 @@ describe('SpaceFileListManager', () => {
         signature: 'abc',
       });
 
-      manager.remove({ topic: 't', path: '/f', publicKey: 'pk' });
-      expect(manager.get('t')).toEqual({});
+      manager.removeFileRecord({ topic: 't', path: '/f', publicKey: 'pk' });
+      expect(manager.getFileRecords('t')).toEqual({});
     });
   });
 
   describe('merge', () => {
     it('should merge foreign entries and ignore the local publickey', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/existing.txt',
         rootHash: 'rh1',
@@ -233,9 +233,9 @@ describe('SpaceFileListManager', () => {
         },
       };
 
-      manager.merge({ topic: 't', fileList: remoteFileList });
+      manager.mergeFileRecords({ topic: 't', fileList: remoteFileList });
 
-      const state = manager.get('t');
+      const state = manager.getFileRecords('t');
 
       expect(state['/existing.txt']).toEqual({
         rh1: {
@@ -264,7 +264,7 @@ describe('SpaceFileListManager', () => {
 
   describe('diff', () => {
     it('should return an empty object when remote file list is empty', () => {
-      const result = manager.diff({ topic: 't', fileList: {} });
+      const result = manager.diffFileRecords({ topic: 't', fileList: {} });
       expect(result).toEqual({});
     });
 
@@ -278,7 +278,7 @@ describe('SpaceFileListManager', () => {
         },
       };
 
-      const result = manager.diff({
+      const result = manager.diffFileRecords({
         topic: 't',
         fileList: remoteFileList,
         mode: 'add',
@@ -296,7 +296,7 @@ describe('SpaceFileListManager', () => {
         },
       };
 
-      const result = manager.diff({
+      const result = manager.diffFileRecords({
         topic: 't',
         fileList: remoteFileList,
         mode: 'remove',
@@ -305,7 +305,7 @@ describe('SpaceFileListManager', () => {
     });
 
     it('should exclude entries that already exist locally (mode=add)', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/doc.txt',
         rootHash: 'abc',
@@ -325,7 +325,7 @@ describe('SpaceFileListManager', () => {
         },
       };
 
-      const result = manager.diff({ topic: 't', fileList: remoteFileList });
+      const result = manager.diffFileRecords({ topic: 't', fileList: remoteFileList });
 
       expect(result).toEqual({
         '/doc.txt': {
@@ -339,7 +339,7 @@ describe('SpaceFileListManager', () => {
     });
 
     it('should exclude entries that does not exist locally (mode=remove)', () => {
-      manager.add({
+      manager.addFileRecord({
         topic: 't',
         path: '/doc.txt',
         rootHash: 'abc',
@@ -359,7 +359,7 @@ describe('SpaceFileListManager', () => {
         },
       };
 
-      const result = manager.diff({
+      const result = manager.diffFileRecords({
         topic: 't',
         fileList: remoteFileList,
         mode: 'remove',
@@ -377,16 +377,191 @@ describe('SpaceFileListManager', () => {
     });
   });
 
+  describe('diff/add agreement (relay storm)', () => {
+    const localRecord = {
+      topic: 't',
+      path: '/file.bin',
+      rootHash: 'new',
+      publicKey: 'peerA',
+      timestamp: 2000,
+      signature: 'sigNew',
+    };
+
+    const remote = (
+      rootHash: string,
+      timestamp: number,
+      signature: string,
+    ) => ({
+      '/file.bin': {
+        [rootHash]: {
+          peers: { peerA: { timestamp, signature } },
+        },
+      },
+    });
+
+    it('should not report an older record of a changed file as news', () => {
+      manager.addFileRecord(localRecord);
+
+      const stale = remote('old', 1000, 'sigOld');
+
+      // diff() should refuse records with older timestamps
+      expect(manager.diffFileRecords({ topic: 't', fileList: stale })).toEqual({});
+
+      manager.mergeFileRecords({ topic: 't', fileList: stale });
+      expect(manager.getFileRecords('t')).toEqual({
+        '/file.bin': {
+          new: {
+            peers: {
+              peerA: { timestamp: 2000, signature: 'sigNew' },
+            },
+          },
+        },
+      });
+    });
+
+    it('should not report an equal-timestamp record under another hash as news', () => {
+      manager.addFileRecord(localRecord);
+
+      const equal = remote('old', 2000, 'sigOld');
+
+      // diff() should not report file records with same timestamps
+      expect(manager.diffFileRecords({ topic: 't', fileList: equal })).toEqual({});
+
+      manager.mergeFileRecords({ topic: 't', fileList: equal });
+      expect(manager.getFileRecords('t')).toEqual({
+        '/file.bin': {
+          new: {
+            peers: {
+              peerA: { timestamp: 2000, signature: 'sigNew' },
+            },
+          },
+        },
+      });
+    });
+
+    it('should still report a newer record of a changed file as news', () => {
+      manager.addFileRecord(localRecord);
+
+      const newer = remote('newer', 3000, 'sigNewer');
+
+      // add() stores it and drops the previous variant, so diff() must report
+      // it. This guards the fix from turning every move into a no-op.
+      expect(manager.diffFileRecords({ topic: 't', fileList: newer })).toEqual(newer);
+
+      manager.mergeFileRecords({ topic: 't', fileList: newer });
+      expect(manager.getFileRecords('t')).toEqual({
+        '/file.bin': {
+          newer: {
+            peers: {
+              peerA: { timestamp: 3000, signature: 'sigNewer' }
+            },
+          },
+        },
+      });
+    });
+
+    it('should report exactly the records add() would store', () => {
+      // Deterministic PRNG so a failure is reproducible.
+      let seed = 0x5eed;
+      const next = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 0x100000000;
+      };
+      const pick = <T>(items: T[]): T =>
+        items[Math.floor(next() * items.length)];
+
+      const paths = ['/a', '/b', '/c'];
+      const hashes = ['h1', 'h2', 'h3'];
+      const peers = ['p1', 'p2', 'p3'];
+      const timestamps = [1000, 2000, 3000];
+
+      for (let index = 0; index < 60; index++) {
+        manager.addFileRecord({
+          topic: 't',
+          path: pick(paths),
+          rootHash: pick(hashes),
+          publicKey: pick(peers),
+          timestamp: pick(timestamps),
+          signature: `seed-${index}`,
+        });
+      }
+
+      // Snapshot of the local list, replayed between candidates so every
+      // candidate is judged against the same state.
+      const snapshot = structuredClone(manager.getFileRecords('t')) as Record<
+        string,
+        Record<
+          string,
+          { peers: Record<string, { timestamp: number; signature: string }> }
+        >
+      >;
+      const restore = () => {
+        manager.clearFileRecords();
+        for (const [path, variants] of Object.entries(snapshot)) {
+          for (const [rootHash, variant] of Object.entries(variants)) {
+            for (const [publicKey, info] of Object.entries(variant.peers)) {
+              manager.addFileRecord({
+                topic: 't',
+                path,
+                rootHash,
+                publicKey,
+                timestamp: info.timestamp,
+                signature: info.signature,
+              });
+            }
+          }
+        }
+      };
+
+      for (let index = 0; index < 300; index++) {
+        const candidate = {
+          topic: 't',
+          path: pick(paths),
+          rootHash: pick(hashes),
+          publicKey: pick(peers),
+          timestamp: pick(timestamps),
+          signature: `candidate-${index}`,
+        };
+
+        // Would add() store this record? Any structural change counts.
+        const before = JSON.stringify(manager.getFileRecords('t'));
+        manager.addFileRecord(candidate);
+        const wouldStore = JSON.stringify(manager.getFileRecords('t')) !== before;
+        restore();
+
+        const fileList = {
+          [candidate.path]: {
+            [candidate.rootHash]: {
+              peers: {
+                [candidate.publicKey]: {
+                  timestamp: candidate.timestamp,
+                  signature: candidate.signature,
+                },
+              },
+            },
+          },
+        };
+        const reported =
+          Object.keys(manager.diffFileRecords({ topic: 't', fileList })).length > 0;
+
+        expect(
+          reported,
+          `diff/add disagree on ${JSON.stringify(candidate)}`,
+        ).toBe(wouldStore);
+      }
+    });
+  });
+
   describe('convertListToStack', () => {
     it('should convert file list into valid stack', () => {
-      const stack = manager.convertListToStack(exampleFileList);
+      const stack = manager.convertFileRecordsToStack(exampleFileList);
       expect(stack).toEqual(exampleFileStack);
     });
   });
 
   describe('convertStackToList', () => {
     it('should convert file stack into valid file list', () => {
-      const fileList = manager.convertStackToList(exampleFileStack);
+      const fileList = manager.convertStackToFileRecords(exampleFileStack);
       expect(fileList).toEqual(exampleFileList);
     });
   });

@@ -26,7 +26,7 @@ describe('LeafDeliveryScheduler', () => {
 
   const setupCore = async (core: any, params: any) => {
     const { rootHash } = params;
-    const spaceFileListManager = core.managers.spaceFileList;
+    const fileRecords = core.managers.spaceFiles.fileRecords;
 
     core.managers.session.set('files.broadcastThrottleTime', 0);
 
@@ -38,7 +38,7 @@ describe('LeafDeliveryScheduler', () => {
 
     const localFileRegistry = new LocalFileRegistry(core.emitter, {
       sessionManager: core.managers.session,
-      spaceFileListManager: core.managers.spaceFileList,
+      fileRecords: fileRecords,
       fileEventBroadcaster: fileEventBroadcaster,
       pipelines: core.managers.spaceFiles.pipelines,
       fileWatcher: core.managers.spaceFiles.fileWatcher,
@@ -47,7 +47,7 @@ describe('LeafDeliveryScheduler', () => {
     await localFileRegistry.init();
 
     const providerList = new ProviderList({
-      spaceFileListManager: core.managers.spaceFileList,
+      fileRecords: fileRecords,
       topic: space.topicHash,
       spaceFilePath: spaceFilePath,
       rootHash: rootHash,
@@ -56,7 +56,7 @@ describe('LeafDeliveryScheduler', () => {
 
     return {
       ...core,
-      spaceFileListManager,
+      fileRecords,
       fileEventBroadcaster,
       localFileRegistry,
       providerList,

@@ -3,10 +3,7 @@ import type { SocketManager } from '@/managers/sockets.js';
 import { FrameTypes, type MuxManager } from '@/managers/multiplexer.js';
 import type { SocketLike } from '@/types/socket.js';
 import type { NegentropySyncManager } from '@/managers/negentropy/negentropy.js';
-import type {
-  SpaceFileListManager,
-  SpaceFileManager,
-} from '@/managers/files/files.js';
+import type { SpaceFileManager } from '@/managers/files/files.js';
 import type { MessageManager } from '@/managers/message.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { Database } from '@/types/database.js';
@@ -46,7 +43,6 @@ export interface ProtocolManagers {
   session: SessionManager;
   socket: SocketManager;
   message: MessageManager;
-  spaceFileList: SpaceFileListManager;
   spaceFiles: SpaceFileManager;
   mux: MuxManager;
   sync?: NegentropySyncManager;
@@ -71,7 +67,6 @@ export class BaseProtocolHandler {
   sessionManager: SessionManager;
   socketManager: SocketManager;
   messageManager: MessageManager;
-  spaceFileListManager: SpaceFileListManager;
   spaceFileManager: SpaceFileManager;
   muxManager: MuxManager;
   syncManager: NegentropySyncManager | undefined;
@@ -82,7 +77,6 @@ export class BaseProtocolHandler {
     this.sessionManager = managers.session;
     this.socketManager = managers.socket;
     this.messageManager = managers.message;
-    this.spaceFileListManager = managers.spaceFileList;
     this.spaceFileManager = managers.spaceFiles;
     this.muxManager = managers.mux;
     this.syncManager = managers.sync;

@@ -22,6 +22,7 @@ import { LocalFileRegistry } from '@/managers/files/components/registry.js';
 import { FilePipelineManager } from '@/managers/files/components/pipelines.js';
 import { SpaceDownloadTask } from '@/managers/files/components/download.js';
 import { LocalFileWatcher } from '@/managers/files/components/watcher.js';
+import { FileRecords } from '@/managers/files/components/records.js';
 import type {
   ProgressSnapshot,
   ProgressTracker,
@@ -37,6 +38,7 @@ describe('LocalFileRegistry', () => {
   let space: any = null;
   let db: any = null;
   let fileWatcher: any = null;
+  let fileRecords: any = null;
 
   beforeEach(async () => {
     factory = new MockCoreFactory();
@@ -50,6 +52,9 @@ describe('LocalFileRegistry', () => {
 
     space = await core.space.create({ spaceName: 'testspace' });
     db = core.managers.session.getDatabase().db;
+    fileRecords = new FileRecords(core.emitter, {
+      sessionManager: core.managers.session,
+    });
 
     broadcaster = new FileEventBroadcaster(core.emitter, {
       sessionManager: core.managers.session,
@@ -61,7 +66,7 @@ describe('LocalFileRegistry', () => {
 
     localFileRegistry = new LocalFileRegistry(core.emitter, {
       sessionManager: core.managers.session,
-      spaceFileListManager: core.managers.spaceFileList,
+      fileRecords: fileRecords,
       fileEventBroadcaster: broadcaster,
       pipelines: new FilePipelineManager(),
       fileWatcher: fileWatcher,
@@ -78,7 +83,7 @@ describe('LocalFileRegistry', () => {
   });
 
   describe('init', () => {
-    it('should load existing registries and add them to SpaceFileList and broadcast to network', async () => {
+    it('should load existing registries and add them to file records and broadcast to network', async () => {
       const { registryId } = await generateFileTreeRecord(db, {
         fileSourcePath: filePath,
         spacePath: '/',
@@ -86,7 +91,7 @@ describe('LocalFileRegistry', () => {
         spaceId: 1,
       });
 
-      const addSpy = vi.spyOn(core.managers.spaceFileList, 'add');
+      const addSpy = vi.spyOn(fileRecords, 'add');
       const broadcastSpy = vi.spyOn(
         localFileRegistry.fileEventBroadcaster,
         'add',
@@ -205,14 +210,14 @@ describe('LocalFileRegistry', () => {
         height: tree.height,
       });
 
-      const addSpy = vi.spyOn(core.managers.spaceFileList, 'add');
+      const addSpy = vi.spyOn(fileRecords, 'add');
 
       await localFileRegistry.init();
       await localFileRegistry.whenIdle();
 
       expect(addSpy).not.toHaveBeenCalled();
 
-      const fileList = localFileRegistry.spaceFileListManager.get(topic);
+      const fileList = fileRecords.get(topic);
       expect(Object.keys(fileList).length).toBe(0);
     });
   });
@@ -248,9 +253,9 @@ describe('LocalFileRegistry', () => {
       // wait until the file-indexing settles
       await new Promise((resolve) => setTimeout(resolve, 100));
 
-      // check SpaceFileList to be updated with new registry record
+      // check file records to be updated with new registry record
       const updatedRegistry = (await getFileRegistryRecord(db, registryId))!;
-      const spaceFile = localFileRegistry.spaceFileListManager.get(
+      const spaceFile = fileRecords.get(
         space.topicHash,
       )['/file.txt'];
       const finalRootHash = Object.keys(spaceFile)[0];
@@ -472,7 +477,7 @@ describe('LocalFileRegistry', () => {
 
       const addSpy = vi.spyOn(localFileRegistry.fileEventBroadcaster, 'add');
       const fileListRemoveSpy = vi.spyOn(
-        localFileRegistry.spaceFileListManager,
+        fileRecords,
         'remove',
       );
 
@@ -490,7 +495,7 @@ describe('LocalFileRegistry', () => {
 
   describe('add', () => {
     it('should create new registry and broadcast to the space', async () => {
-      const addSpy = vi.spyOn(localFileRegistry.spaceFileListManager, 'add');
+      const addSpy = vi.spyOn(fileRecords, 'add');
       const broadcastSpy = vi.spyOn(
         localFileRegistry.fileEventBroadcaster,
         'add',
@@ -534,7 +539,7 @@ describe('LocalFileRegistry', () => {
       await localFileRegistry.whenIdle();
 
       const removeSpy = vi.spyOn(
-        localFileRegistry.spaceFileListManager,
+        fileRecords,
         'remove',
       );
       const broadcastSpy = vi.spyOn(
@@ -686,7 +691,7 @@ describe('LocalFileRegistry', () => {
       expect(localFileRegistry.pendingAfterIndex.size).toBe(0);
       expect(localFileRegistry.progressTrackers.size).toBe(0);
 
-      const addSpy = vi.spyOn(core.managers.spaceFileList, 'add');
+      const addSpy = vi.spyOn(fileRecords, 'add');
 
       await localFileRegistry.init();
       await localFileRegistry.whenIdle();

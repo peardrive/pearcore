@@ -54,7 +54,7 @@ import type {
 } from '@/managers/files/components/indexing';
 import type { Database } from '@/types/database.js';
 import type { SessionManager, FilesSession } from '@/managers/session.js';
-import type { SpaceFileListManager } from '@/managers/files/files.js';
+import type { FileRecords } from '@/managers/files/components/records.js';
 import type { FileEventBroadcaster } from '@/managers/files/components/events.js';
 import type { FilePipelineManager } from '@/managers/files/components/pipelines.js';
 import type { LocalFileWatcher } from '@/managers/files/components/watcher.js';
@@ -67,8 +67,8 @@ export interface LocalFileRegistryDependencies {
   sessionManager: Pick<SessionManager,
     'getDatabase' | 'getCredentials' | 'session'
   >;
-  /** Local view of the space file lists, kept in sync while indexing. */
-  spaceFileListManager: Pick<SpaceFileListManager, 'add' | 'remove'>;
+  /** Space file manager, used to keep its file records in sync while indexing. */
+  fileRecords: Pick<FileRecords, 'add' | 'remove'>;
   /** Broadcasts file add/remove events to the space. */
   fileEventBroadcaster: Pick<FileEventBroadcaster, 'add'>;
   /**
@@ -120,7 +120,7 @@ export type LocalFileIndexingState =
 export class LocalFileRegistry {
   emitter: Pick<EventEmitter, 'emit'>;
   sessionManager: LocalFileRegistryDependencies['sessionManager'];
-  spaceFileListManager: LocalFileRegistryDependencies['spaceFileListManager'];
+  fileRecords: LocalFileRegistryDependencies['fileRecords'];
   fileEventBroadcaster: LocalFileRegistryDependencies['fileEventBroadcaster'];
   pipelines: LocalFileRegistryDependencies['pipelines'];
   fileWatcher: LocalFileRegistryDependencies['fileWatcher'];
@@ -154,7 +154,7 @@ export class LocalFileRegistry {
     emitter: Pick<EventEmitter, 'emit'>,
     {
       sessionManager,
-      spaceFileListManager,
+      fileRecords,
       fileEventBroadcaster,
       pipelines,
       fileWatcher,
@@ -163,7 +163,7 @@ export class LocalFileRegistry {
   ) {
     this.emitter = emitter;
     this.sessionManager = sessionManager;
-    this.spaceFileListManager = spaceFileListManager;
+    this.fileRecords = fileRecords;
     this.fileEventBroadcaster = fileEventBroadcaster;
     this.pipelines = pipelines;
     this.fileWatcher = fileWatcher;
@@ -606,7 +606,7 @@ export class LocalFileRegistry {
       });
 
       // add the record to the local file list
-      this.spaceFileListManager.add(record);
+      this.fileRecords.add(record);
       // advertise the registry to the space
       this.fileEventBroadcaster.add(EVENTS.SpaceFileEventOptions.ADD, record);
     }
@@ -745,7 +745,7 @@ export class LocalFileRegistry {
         rootHash,
       });
 
-      this.spaceFileListManager.add(record);
+      this.fileRecords.add(record);
       this.fileEventBroadcaster.add(EVENTS.SpaceFileEventOptions.ADD, record);
 
       // trigger completion callback
@@ -798,7 +798,7 @@ export class LocalFileRegistry {
       rootHash: registry.rootHash,
     });
 
-    this.spaceFileListManager.remove(record);
+    this.fileRecords.remove(record);
     this.fileEventBroadcaster.add(EVENTS.SpaceFileEventOptions.REMOVE, record);
   }
 
@@ -889,7 +889,7 @@ export class LocalFileRegistry {
         });
 
         // remove the old record into local file list
-        this.spaceFileListManager.remove(record);
+        this.fileRecords.remove(record);
         // broadcast the removal to the network
         this.fileEventBroadcaster.add(
           EVENTS.SpaceFileEventOptions.REMOVE,
@@ -944,7 +944,7 @@ export class LocalFileRegistry {
           rootHash: registry.rootHash,
         });
 
-        this.spaceFileListManager.remove(record);
+        this.fileRecords.remove(record);
         this.fileEventBroadcaster.add(
           EVENTS.SpaceFileEventOptions.REMOVE,
           record,
@@ -1191,8 +1191,8 @@ export class LocalFileRegistry {
           });
 
           // remove the old record and re-add with new rootHash into local file list
-          this.spaceFileListManager.remove(record);
-          this.spaceFileListManager.add(record);
+          this.fileRecords.remove(record);
+          this.fileRecords.add(record);
           // advertise the updated registry to the space
           // the new timestamp will forcefully remove the old record from other nodes
           this.fileEventBroadcaster.add(

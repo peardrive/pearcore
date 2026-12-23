@@ -76,8 +76,22 @@ describe('SpaceDriveService', () => {
         spaceName: 'temporary',
       });
 
-      primary.managers.spaceFileList.spaceFileMap[exampleSpace.topicHash] =
-        exampleFileHierarchy;
+      for (const [filePath, variants] of Object.entries(exampleFileHierarchy)) {
+        for (const [rootHash, variant] of Object.entries(variants as any)) {
+          for (const [publicKey, info] of Object.entries(
+            (variant as any).peers,
+          )) {
+            primary.managers.spaceFiles.addFileRecord({
+              topic: exampleSpace.topicHash,
+              path: filePath,
+              rootHash,
+              publicKey,
+              timestamp: (info as any).timestamp,
+              signature: (info as any).signature,
+            });
+          }
+        }
+      }
       drive = primary.drives.get(exampleSpace);
     });
 

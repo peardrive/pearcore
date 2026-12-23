@@ -1,4 +1,4 @@
-import type { SpaceFileListManager } from '@/managers/files/files.js';
+import type { FileRecords } from '@/managers/files/components/records.js';
 
 export interface ProviderInfo {
   lastRequestableLeaf: number | undefined;
@@ -6,7 +6,7 @@ export interface ProviderInfo {
 
 /** Managers and file identity required by {@link ProviderList}. */
 export interface ProviderListDependencies {
-  spaceFileListManager: Pick<SpaceFileListManager, 'get'>;
+  fileRecords: Pick<FileRecords, 'get'>;
   topic: string;
   spaceFilePath: string;
   rootHash: string;
@@ -14,7 +14,7 @@ export interface ProviderListDependencies {
 }
 
 export class ProviderList {
-  private spaceFileListManager: ProviderListDependencies['spaceFileListManager'];
+  private fileRecords: ProviderListDependencies['fileRecords'];
   private topic: string;
   private spaceFilePath: string;
   private rootHash: string;
@@ -22,13 +22,13 @@ export class ProviderList {
   private providers: Map<string, ProviderInfo>;
 
   constructor({
-    spaceFileListManager,
+    fileRecords,
     topic,
     spaceFilePath,
     rootHash,
     onDrop,
   }: ProviderListDependencies) {
-    this.spaceFileListManager = spaceFileListManager;
+    this.fileRecords = fileRecords;
     this.topic = topic;
     this.spaceFilePath = spaceFilePath;
     this.rootHash = rootHash;
@@ -38,10 +38,10 @@ export class ProviderList {
   }
 
   /**
-   * Sync agains the SpaceFileListManager for newely seen peers are added as provider.
+   * Sync against the space file manager for newely seen peers are added as provider.
    */
   refresh() {
-    const spaceFiles = this.spaceFileListManager.get(this.topic);
+    const spaceFiles = this.fileRecords.get(this.topic);
     const variant = spaceFiles?.[this.spaceFilePath]?.[this.rootHash];
     const currentProviders = new Set(variant ? Object.keys(variant.peers) : []);
 
