@@ -11,10 +11,7 @@ import { ProtocolMapFactory } from '@/protocols/map.js';
 import { ThrottleManager } from '@/managers/throttle.js';
 import { ConnectionManager } from '@/managers/connection.js';
 import { MuxManager, FrameTypes } from '@/managers/multiplexer.js';
-import {
-  SpaceFileListManager,
-  SpaceFileManager,
-} from '@/managers/files/files.js';
+import { SpaceFileManager } from '@/managers/files/files.js';
 import { NegentropySyncManager } from '@/managers/negentropy/negentropy.js';
 import type { PeerNetworkFactory } from '@/types/peer-network.js';
 
@@ -41,10 +38,6 @@ export function initializeManagers(
   const socketManager = new SocketManager();
   const muxManager = new MuxManager(emitter, { sessionManager });
 
-  const spaceFileListManager = new SpaceFileListManager(emitter, {
-    sessionManager,
-  });
-
   const throttleManager = new ThrottleManager(emitter, {
     sessionManager,
   });
@@ -69,7 +62,6 @@ export function initializeManagers(
     socketManager,
     messageManager,
     connectionManager,
-    spaceFileListManager,
     muxManager,
   });
 
@@ -96,7 +88,6 @@ export function initializeManagers(
     socket: socketManager,
     session: sessionManager,
     message: messageManager,
-    spaceFileList: spaceFileListManager,
     spaceFiles: spaceFileManager,
     mux: muxManager,
     sync: negentropySyncManager,
@@ -135,7 +126,6 @@ export function initializeManagers(
     const { sqlite } = sessionManager.getDatabase();
     sqlite?.close();
     sessionManager.reset();
-    spaceFileListManager.clear();
   };
 
   return {
@@ -147,7 +137,6 @@ export function initializeManagers(
     mux: muxManager,
     message: messageManager,
     connection: connectionManager,
-    spaceFileList: spaceFileListManager,
     spaceFiles: spaceFileManager,
     sync: negentropySyncManager,
   };

@@ -93,9 +93,14 @@ describe('AccountService', () => {
 
       core.managers.throttle.updateByMessage({ nonce: 'nonce' });
       core.managers.throttle.addToQuarantine('peer-key');
-      core.managers.spaceFileList.spaceFileMap['space-topic'] = {
-        '/file.txt': {},
-      };
+      core.managers.spaceFiles.addFileRecord({
+        topic: 'space-topic',
+        path: '/file.txt',
+        rootHash: 'hash',
+        publicKey: 'peer-key',
+        timestamp: 1,
+        signature: 'sig',
+      });
       const { sqlite } = core.managers.session.getDatabase();
 
       await core.accounts.logout();
@@ -115,7 +120,7 @@ describe('AccountService', () => {
       expect(core.managers.throttle.messageNonceRecord.size).toBe(0);
       expect(core.managers.throttle.frequencyRecord.size).toBe(0);
       expect(core.managers.throttle.quarantine.size).toBe(0);
-      expect(core.managers.spaceFileList.get('space-topic')).toEqual({});
+      expect(core.managers.spaceFiles.getFileRecords('space-topic')).toEqual({});
       expect(sqlite.open).toBe(false);
     });
   });

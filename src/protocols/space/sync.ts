@@ -68,13 +68,13 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
     });
   }
 
-  async sendSpaceFileListContextToSocket(
+  async sendFileRecordsToSocket(
     socket: ProtocolSocket,
     topic: string,
   ): Promise<void> {
     const { publicKey, secretKey } = this.credentials;
-    const fileList = this.spaceFileListManager.get(topic);
-    const fileStack = this.spaceFileListManager.convertListToStack(fileList);
+    const fileList = this.spaceFileManager.getFileRecords(topic);
+    const fileStack = this.spaceFileManager.convertFileRecordsToStack(fileList);
 
     const message = await createSpaceFileEventMessage({
       topic,
@@ -146,7 +146,7 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
         await this.broadcastSpaceSyncMessage(ctx);
 
         if (messageIsDirect) {
-          await this.sendSpaceFileListContextToSocket(socket, spaceTopicHash);
+          await this.sendFileRecordsToSocket(socket, spaceTopicHash);
         }
 
         return;
@@ -181,7 +181,7 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
         await this.broadcastSpaceSyncMessage(ctx);
 
         if (messageIsDirect) {
-          await this.sendSpaceFileListContextToSocket(socket, spaceTopicHash);
+          await this.sendFileRecordsToSocket(socket, spaceTopicHash);
         }
 
         return;
@@ -205,7 +205,7 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
           );
 
           if (messageIsDirect) {
-            await this.sendSpaceFileListContextToSocket(socket, spaceTopicHash);
+            await this.sendFileRecordsToSocket(socket, spaceTopicHash);
           }
 
           return;
@@ -225,7 +225,7 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
         });
 
         if (messageIsDirect) {
-          await this.sendSpaceFileListContextToSocket(socket, spaceTopicHash);
+          await this.sendFileRecordsToSocket(socket, spaceTopicHash);
         }
 
         return;

@@ -202,7 +202,7 @@ describe('Space File Protocols', () => {
         rootHash: 'b'.repeat(10),
       });
 
-      primary.managers.spaceFileList.add(fileOneRecord);
+      primary.managers.spaceFiles.addFileRecord(fileOneRecord);
 
       const eventStack = [
         {
@@ -225,7 +225,7 @@ describe('Space File Protocols', () => {
       await deliverMessage(primary, secondary, message);
       await factory.settle();
 
-      const primaryFiles = primary.managers.spaceFileList.get(spaceTopicHash);
+      const primaryFiles = primary.managers.spaceFiles.getFileRecords(spaceTopicHash);
       expect(primaryFiles['/file1.txt']).toBeDefined();
 
       const file1Peers = primaryFiles['/file1.txt']['a'.repeat(10)].peers;
@@ -242,6 +242,64 @@ describe('Space File Protocols', () => {
       ]);
     });
 
+    it('should not relay an older record of a changed file (relay storm)', async () => {
+      // The list already holds this provider's newer record for the path.
+      const newerRecord = await createRecord({
+        topic: spaceTopicHash,
+        path: '/file1.txt',
+        rootHash: 'b'.repeat(10),
+        timestamp: 2000,
+        publicKey: secondary.publicKey,
+        secretKey: secondary.secretKey,
+      });
+
+      primary.managers.spaceFiles.addFileRecord(newerRecord);
+
+      // A device that was away when the file changed still holds the older
+      // record and hands it over. This is the message that starts the storm.
+      const staleRecord = await createRecord({
+        ...newerRecord,
+        rootHash: 'a'.repeat(10),
+        timestamp: 1000,
+      });
+
+      const message = await createSpaceFileEventMessage({
+        topic: spaceTopicHash,
+        events: [
+          {
+            action: EVENTS.SpaceFileEventOptions.ADD,
+            files: [toEvent(staleRecord)],
+          },
+        ],
+        publicKey: secondary.publicKey,
+        secretKey: secondary.secretKey,
+      });
+
+      await deliverMessage(primary, secondary, message);
+      await factory.settle();
+
+      // add() refuses the stale record, so the list still holds only the
+      // newer one.
+      expect(primary.managers.spaceFiles.getFileRecords(spaceTopicHash)).toEqual({
+        '/file1.txt': {
+          ['b'.repeat(10)]: {
+            peers: {
+              [secondary.publicKey]: {
+                timestamp: 2000,
+                signature: newerRecord.signature,
+              },
+            },
+          },
+        },
+      });
+
+      // diff() must agree with add(): a record the list will not take is not
+      // news, so it must not be signed and passed on. Three devices relaying
+      // it to each other is the storm.
+      const broadcasts = inboxOf(standby).of(EVENTS.SpaceFileEvent, primary);
+      expect(broadcasts).toHaveLength(0);
+    });
+
     it('should handle removal events correctly', async () => {
       const initialRecord = await createRecord({
         topic: spaceTopicHash,
@@ -252,7 +310,7 @@ describe('Space File Protocols', () => {
         secretKey: secondary.secretKey,
       });
 
-      primary.managers.spaceFileList.add(initialRecord);
+      primary.managers.spaceFiles.addFileRecord(initialRecord);
 
       const removeRecord = await createRecord({
         topic: spaceTopicHash,
@@ -281,7 +339,7 @@ describe('Space File Protocols', () => {
       await factory.settle();
 
       // ensure that the provider was removed from the primary node's list
-      const primaryFiles = primary.managers.spaceFileList.get(spaceTopicHash);
+      const primaryFiles = primary.managers.spaceFiles.getFileRecords(spaceTopicHash);
       expect(primaryFiles['/file1.txt']).toBeUndefined();
 
       // ensure that the primary broadcast the removal to other peers

@@ -6,8 +6,7 @@ export class SpaceDriveService {
 
   constructor(emitter: any, { managers }: any) {
     this.sessionManager = managers.session;
-    this.spacefileListManager = managers.spaceFileList;
-    this.spaceFileManagaer = managers.spaceFiles;
+    this.spaceFileManager = managers.spaceFiles;
   }
 
   /**
@@ -18,8 +17,7 @@ export class SpaceDriveService {
     const browser = new SpaceDriveBrowser({
       path: '/',
       spaceInstance: space,
-      spaceFileListManager: this.spacefileListManager,
-      spaceFileManager: this.spaceFileManagaer,
+      spaceFileManager: this.spaceFileManager,
       sessionManager: this.sessionManager,
     });
 

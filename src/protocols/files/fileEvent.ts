@@ -16,11 +16,11 @@ import {
   subscribed,
   validPayload,
 } from '@/protocols/shared/guards.js';
-import type { SpaceFileRecordTuple } from '@/utils/files';
+import type { FileRecordTuple } from '@/utils/files';
 
 type SpaceFileEventPayload = Array<{
   action: string;
-  files: SpaceFileRecordTuple[];
+  files: FileRecordTuple[];
 }>;
 
 export class SpaceFileEventHandler extends BaseProtocolHandler {
@@ -34,9 +34,9 @@ export class SpaceFileEventHandler extends BaseProtocolHandler {
   async filterVerifiedRecords(
     space: SpaceWithWhitelists,
     topic: string,
-    recordStack: SpaceFileRecordTuple[],
-  ): Promise<SpaceFileRecordTuple[]> {
-    const verifiedRecords: SpaceFileRecordTuple[] = [];
+    recordStack: FileRecordTuple[],
+  ): Promise<FileRecordTuple[]> {
+    const verifiedRecords: FileRecordTuple[] = [];
 
     for (const record of recordStack) {
       const [path, publicKey, timestamp, rootHash, signature] = record;
@@ -99,9 +99,9 @@ export class SpaceFileEventHandler extends BaseProtocolHandler {
         message.topic,
         files,
       );
-      const fileList = this.spaceFileListManager.convertStackToList(records);
+      const fileList = this.spaceFileManager.convertStackToFileRecords(records);
 
-      const diff = this.spaceFileListManager.diff({
+      const diff = this.spaceFileManager.diffFileRecords({
         topic: message.topic,
         fileList: fileList,
         mode: action,
@@ -111,27 +111,27 @@ export class SpaceFileEventHandler extends BaseProtocolHandler {
 
       switch (action) {
         case EVENTS.SpaceFileEventOptions.ADD: {
-          this.spaceFileListManager.merge({
+          this.spaceFileManager.mergeFileRecords({
             topic: message.topic,
             fileList: diff,
           });
 
           const broadcastStack =
-            this.spaceFileListManager.convertListToStack(diff);
+            this.spaceFileManager.convertFileRecordsToStack(diff);
           eventStack.push({ action, files: broadcastStack });
 
           break;
         }
 
         case EVENTS.SpaceFileEventOptions.REMOVE: {
-          const removeStack = this.spaceFileListManager.convertListToStack(
+          const removeStack = this.spaceFileManager.convertFileRecordsToStack(
             diff,
-          ) as SpaceFileRecordTuple[];
+          ) as FileRecordTuple[];
 
           removeStack.forEach((record) => {
             const [filepath, publicKey] = record;
 
-            this.spaceFileListManager.remove({
+            this.spaceFileManager.removeFileRecord({
               topic: message.topic,
               publicKey: publicKey,
               path: filepath,

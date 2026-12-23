@@ -3,17 +3,15 @@ import { createChild } from '@/logger.js';
 import {
   listDownloadRecords,
   deleteFileRecord,
-  type SpaceFileAddInput,
-  type SpaceFileDiffInput,
-  type SpaceFileList,
-  type SpaceFileListInput,
-  type SpaceFileMap,
-  type SpaceFilePeerRecord,
-  type SpaceFileQueryRecord,
-  type SpaceFileRecordTuple,
-  type SpaceFileRemoveInput,
+  type FileRecordAddInput,
+  type FileRecordDiffInput,
+  type FileRecordList,
+  type FileRecordListInput,
+  type FileRecordQuery,
+  type FileRecordTuple,
+  type FileRecordRemoveInput,
 } from '@/utils/files';
-import { entries, getErrorMessage } from '@/utils/general.js';
+import { getErrorMessage } from '@/utils/general.js';
 import { parseFilePath } from '@/utils/parsers.js';
 import { hex, randomNonce } from '@/utils/crypto';
 import type { SpaceRecord } from '@/utils/space.js';
@@ -38,331 +36,9 @@ import {
 import { LocalFileWatcher } from '@/managers/files/components/watcher.js';
 import type { ProgressTracker } from '@/managers/files/components/progress.js';
 import type { CooldownStatus } from '@/managers/files/components/indexing';
+import { FileRecords } from '@/managers/files/components/records.js';
 
 const logger = createChild('FileManager');
-
-/** Managers required by {@link SpaceFileListManager}. */
-export interface SpaceFileListManagerDependencies {
-  sessionManager: Pick<SessionManager, 'getCredentials'>;
-}
-
-export class SpaceFileListManager {
-  private sessionManager: SpaceFileListManagerDependencies['sessionManager'];
-  private spaceFileMap: SpaceFileMap;
-
-  constructor(
-    _emitter: EventEmitter,
-    managers: SpaceFileListManagerDependencies,
-  ) {
-    this.sessionManager = managers.sessionManager;
-
-    this.spaceFileMap = {};
-  }
-
-  /**
-   * Get space's file list using space topic hash
-   * @param topic - Space topic hash.
-   * @returns The space file list, or an empty object when unknown.
-   */
-  get(topic: string): SpaceFileList {
-    return this.spaceFileMap[topic] || {};
-  }
-
-  clear() {
-    this.spaceFileMap = {};
-  }
-
-  /**
-   * Convert the list structure for into a stack (flat array).
-   * @param spaceFiles - Space file list.
-   * @returns Flat array of file entries.
-   */
-  convertListToStack(spaceFiles: SpaceFileList): SpaceFileRecordTuple[] {
-    const stack: SpaceFileRecordTuple[] = [];
-
-    for (const [filepath, variants] of entries(spaceFiles)) {
-      for (const [rootHash, variant] of entries(variants)) {
-        const peers = variant.peers || {};
-        for (const [publicKey, info] of entries(peers)) {
-          const { timestamp, signature } = info;
-
-          stack.push([filepath, publicKey, timestamp, rootHash, signature]);
-        }
-      }
-    }
-
-    return stack;
-  }
-
-  /**
-   * Convert a stack (flat array) into a list structure for a given topic.
-   * @param stack - File entries to convert.
-   * @returns File list keyed by path and root hash.
-   */
-  convertStackToList(stack: SpaceFileRecordTuple[]): SpaceFileList {
-    const fileList: SpaceFileList = {};
-
-    for (const entry of stack) {
-      const [filepath, publicKey, timestamp, rootHash, signature] = entry;
-
-      if (!fileList[filepath]) fileList[filepath] = {};
-      if (!fileList[filepath][rootHash]) {
-        fileList[filepath][rootHash] = { peers: {} };
-      }
-
-      const variant = fileList[filepath][rootHash];
-      const existing = variant.peers[publicKey];
-
-      if (!existing || timestamp > existing.timestamp) {
-        variant.peers[publicKey] = { timestamp, signature };
-      }
-    }
-
-    return fileList;
-  }
-
-  /**
-   * Returns a copy of the topic's file list containing only the entries
-   * for which `filter` returns `true`. The returned structure matches
-   * `get(topic)`.
-   *
-   * @param topic - Space topic hash.
-   * @param filter - Predicate applied to each record.
-   * @returns Filtered copy of the space file list.
-   */
-  query(
-    topic: string,
-    filter: (record: SpaceFileQueryRecord) => boolean,
-  ): SpaceFileList {
-    const spaceFiles = this.spaceFileMap[topic];
-    if (!spaceFiles) return {};
-
-    const result: SpaceFileList = {};
-
-    for (const [path, variants] of entries(spaceFiles)) {
-      for (const [rootHash, variant] of entries(variants)) {
-        const peers = variant.peers || {};
-
-        for (const [publicKey, info] of entries(peers)) {
-          const record: SpaceFileQueryRecord = {
-            topic,
-            path,
-            rootHash,
-            publicKey,
-            timestamp: info.timestamp,
-            signature: info.signature,
-          };
-
-          if (!filter(record)) continue;
-
-          if (!result[path]) {
-            result[path] = {};
-          }
-          if (!result[path][rootHash]) {
-            result[path][rootHash] = { peers: {} };
-          }
-
-          result[path][rootHash].peers[publicKey] = {
-            timestamp: info.timestamp,
-            signature: info.signature,
-          };
-        }
-      }
-    }
-
-    return result;
-  }
-
-  /**
-   * Add a new file registry to the space.
-   * @param context - The record to add.
-   * @param context.topic - Space topic hash
-   * @param context.path - Space file path
-   * @param context.rootHash - File's merkle tree root hash
-   * @param context.publicKey - Peer publicKey
-   * @param context.timestamp - File's action event timestamp
-   */
-  add(context: SpaceFileAddInput) {
-    const { topic, path, rootHash, publicKey, timestamp, signature } = context;
-
-    // get space file list, create object map if not exists
-    if (!this.spaceFileMap[topic]) {
-      this.spaceFileMap[topic] = {};
-    }
-    const spaceFiles = this.spaceFileMap[topic];
-
-    // file path does not exists in the map
-    // register the path and add the provider
-    if (!spaceFiles[path]) {
-      spaceFiles[path] = {
-        [rootHash]: {
-          peers: { [publicKey]: { timestamp, signature } },
-        },
-      };
-
-      return;
-    }
-
-    const variants = spaceFiles[path];
-
-    // remove the peer as provider of other variants of the file path
-    for (const [existingRootHash, variant] of entries(variants)) {
-      if (existingRootHash !== rootHash && publicKey in variant.peers) {
-        // avoid the action if local timestamp is newer
-        const currentTimestamp = variant.peers[publicKey].timestamp;
-        if (currentTimestamp >= timestamp) return;
-
-        delete variant.peers[publicKey];
-
-        if (Object.keys(variant.peers).length === 0) {
-          delete variants[existingRootHash];
-        }
-
-        break;
-      }
-    }
-
-    if (!variants[rootHash]) {
-      variants[rootHash] = {
-        peers: { [publicKey]: { timestamp, signature } },
-      };
-
-      return;
-    }
-
-    const variant = variants[rootHash];
-    const existingEntry = variant.peers[publicKey];
-
-    if (existingEntry && existingEntry.timestamp >= timestamp) return;
-
-    // update the provider registry timestamp
-    variant.peers[publicKey] = { timestamp, signature };
-  }
-
-  /**
-   * Remove publicKey as a provider for file path.
-   *
-   * @param context - Removal context.
-   * @param context.topic - Space topic hash.
-   * @param context.path - Space file path.
-   * @param context.publicKey - Peer publicKey.
-   */
-  remove(context: SpaceFileRemoveInput) {
-    const { topic, path, publicKey } = context;
-    const spaceFiles = this.spaceFileMap[topic];
-    if (!spaceFiles) return;
-
-    const variants = spaceFiles[path];
-    if (!variants) return;
-
-    for (const [rootHash, variant] of entries(variants)) {
-      if (publicKey in variant.peers) {
-        delete variant.peers[publicKey];
-
-        // delete the variant if no provider has left after delettion
-        if (Object.keys(variant.peers).length === 0) {
-          delete variants[rootHash];
-        }
-
-        break;
-      }
-    }
-
-    // cleanup file path if no variant has been left
-    if (Object.keys(variants).length === 0) {
-      delete spaceFiles[path];
-    }
-
-    // remove topic from the map if left empty
-    if (Object.keys(spaceFiles).length === 0) {
-      delete this.spaceFileMap[topic];
-    }
-  }
-
-  /**
-   * Merge external space file list with the internal record.
-   *
-   * @param context - Merge context.
-   * @param context.topic - Space topic hash.
-   * @param context.fileList - External space file list for merge.
-   */
-  merge(context: SpaceFileListInput) {
-    const { topic, fileList } = context;
-    const { publicKey: localPublicKey } = this.sessionManager.getCredentials();
-
-    for (const [path, variants] of entries(fileList)) {
-      for (const [rootHash, variant] of entries(variants)) {
-        // skip if the provider list is empty
-        if (!variant.peers) continue;
-
-        for (const [publicKey, info] of entries(variant.peers)) {
-          const { timestamp, signature } = info;
-          // add the provider registry only if it's foreign publicKey
-          if (publicKey !== localPublicKey) {
-            this.add({
-              topic,
-              path,
-              rootHash,
-              publicKey,
-              timestamp,
-              signature,
-            });
-          }
-        }
-      }
-    }
-  }
-
-  diff(context: SpaceFileDiffInput): SpaceFileList {
-    const { topic, fileList, mode = 'add' } = context;
-    const { publicKey: localPublicKey } = this.sessionManager.getCredentials();
-
-    const localSpace = this.spaceFileMap[topic] || {};
-
-    const diffResult: SpaceFileList = {};
-
-    for (const [path, remoteVariants] of entries(fileList)) {
-      const localPath = localSpace[path];
-
-      for (const [rootHash, remoteVariant] of entries(remoteVariants)) {
-        const localVariant = localPath?.[rootHash];
-        const remotePeers = remoteVariant.peers || {};
-
-        const relevantPeers: Record<string, SpaceFilePeerRecord> = {};
-
-        for (const [publicKey, remoteInfo] of entries(remotePeers)) {
-          if (publicKey === localPublicKey) continue;
-
-          const localPeerInfo = localVariant?.peers?.[publicKey];
-          const localTimestamp = localPeerInfo?.timestamp ?? 0;
-
-          if (mode === 'add') {
-            // include only if peer is missing or remote timestamp is newer
-            if (!localPeerInfo || remoteInfo.timestamp > localTimestamp) {
-              relevantPeers[publicKey] = { ...remoteInfo };
-            }
-          }
-
-          if (mode === 'remove') {
-            if (localPeerInfo && remoteInfo.timestamp > localTimestamp) {
-              relevantPeers[publicKey] = { ...remoteInfo };
-            }
-          }
-        }
-
-        if (Object.keys(relevantPeers).length > 0) {
-          // create the file path object if not already exists
-          if (!diffResult[path]) {
-            diffResult[path] = {};
-          }
-          diffResult[path][rootHash] = { peers: relevantPeers };
-        }
-      }
-    }
-
-    return diffResult;
-  }
-}
 
 /** Options accepted by {@link SpaceFileManager.addLocalFile}. */
 export interface AddLocalFileOptions {
@@ -391,7 +67,6 @@ export interface SpaceFileManagerDependencies {
   >;
   connectionManager: Pick<ConnectionManager, 'connectWith'>;
   muxManager: Pick<MuxManager, 'send'>;
-  spaceFileListManager: SpaceFileListManager;
 }
 
 export class SpaceFileManager {
@@ -401,7 +76,7 @@ export class SpaceFileManager {
   private messageManager: SpaceFileManagerDependencies['messageManager'];
   private connectionManager: SpaceFileManagerDependencies['connectionManager'];
   private muxManager: SpaceFileManagerDependencies['muxManager'];
-  private spaceFileListManager: SpaceFileListManager;
+  private fileRecords: FileRecords;
 
   private pipelines: FilePipelineManager;
   private fileWatcher: LocalFileWatcher;
@@ -422,7 +97,9 @@ export class SpaceFileManager {
     this.messageManager = managers.messageManager;
     this.connectionManager = managers.connectionManager;
     this.muxManager = managers.muxManager;
-    this.spaceFileListManager = managers.spaceFileListManager;
+    this.fileRecords = new FileRecords(emitter, {
+      sessionManager: this.sessionManager,
+    });
 
     this.pipelines = new FilePipelineManager();
     this.fileWatcher = new LocalFileWatcher();
@@ -446,7 +123,7 @@ export class SpaceFileManager {
 
     this.localFileRegistry = new LocalFileRegistry(this.emitter, {
       sessionManager: this.sessionManager,
-      spaceFileListManager: this.spaceFileListManager,
+      fileRecords: this.fileRecords,
       fileEventBroadcaster: this.fileEventBroadcaster,
       pipelines: this.pipelines,
       fileWatcher: this.fileWatcher,
@@ -457,6 +134,54 @@ export class SpaceFileManager {
 
   get db(): Database {
     return this.sessionManager.getDatabase().db!;
+  }
+
+  /** Get the file-record list of a space topic. */
+  getFileRecords(topic: string): FileRecordList {
+    return this.fileRecords.get(topic);
+  }
+
+  /** Clear every topic's file-record list. */
+  clearFileRecords() {
+    this.fileRecords.clear();
+  }
+
+  /** Convert a file-record list structure into its flat stack form. */
+  convertFileRecordsToStack(spaceFiles: FileRecordList): FileRecordTuple[] {
+    return this.fileRecords.convertListToStack(spaceFiles);
+  }
+
+  /** Convert a flat file-record stack into its list structure. */
+  convertStackToFileRecords(stack: FileRecordTuple[]): FileRecordList {
+    return this.fileRecords.convertStackToList(stack);
+  }
+
+  /** Query file records of a topic with a predicate. */
+  queryFileRecords(
+    topic: string,
+    filter: (record: FileRecordQuery) => boolean,
+  ): FileRecordList {
+    return this.fileRecords.query(topic, filter);
+  }
+
+  /** Add a signed file record to the local view. */
+  addFileRecord(context: FileRecordAddInput) {
+    this.fileRecords.add(context);
+  }
+
+  /** Remove a provider from a path in the local view. */
+  removeFileRecord(context: FileRecordRemoveInput) {
+    this.fileRecords.remove(context);
+  }
+
+  /** Merge a remote file-record list into the local view. */
+  mergeFileRecords(context: FileRecordListInput) {
+    this.fileRecords.merge(context);
+  }
+
+  /** Compute file records that are news relative to the local view. */
+  diffFileRecords(context: FileRecordDiffInput): FileRecordList {
+    return this.fileRecords.diff(context);
   }
 
   /**
@@ -472,7 +197,7 @@ export class SpaceFileManager {
   createDownloadTask() {
     const task = new SpaceDownloadTask(this.emitter, {
       sessionManager: this.sessionManager,
-      spaceFileListManager: this.spaceFileListManager,
+      fileRecords: this.fileRecords,
       messageManager: this.messageManager,
       socketManager: this.socketManager,
       connectionManager: this.connectionManager,
@@ -745,5 +470,6 @@ export class SpaceFileManager {
     await this.deliveryManager.stop();
     await this.fileWatcher.close();
     await this.pipelines.stop();
+    this.fileRecords.clear();
   }
 }

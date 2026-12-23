@@ -8,7 +8,6 @@ export class GenericDriveBrowser {
   [key: string]: any;
   _path;
   _spaceInstance;
-  _spaceFileListManager;
   _spaceFileManager;
   _sessionManager;
   _filter: ((record: any) => boolean) | null = null;
@@ -17,14 +16,12 @@ export class GenericDriveBrowser {
    * @param params - Browser options.
    * @param params.path - virtual space file path
    * @param params.spaceInstance - Associated space for the file hierarchy
-   * @param params.spaceFileListManager - the file-list manager instance
    * @param params.spaceFileManager - the file manager instance.
    * @param params.sessionManager - Session manager used for credentials and database access.
    */
   constructor(params: any) {
     this._path = this.normalize(params.path);
     this._spaceInstance = params.spaceInstance;
-    this._spaceFileListManager = params.spaceFileListManager;
     this._spaceFileManager = params.spaceFileManager;
     this._sessionManager = params.sessionManager;
   }
@@ -62,10 +59,10 @@ export class GenericDriveBrowser {
     const topic = this._spaceInstance.topicHash;
 
     if (!this._filter) {
-      return this._spaceFileListManager.get(topic);
+      return this._spaceFileManager.getFileRecords(topic);
     }
 
-    return this._spaceFileListManager.query(topic, this._filter);
+    return this._spaceFileManager.queryFileRecords(topic, this._filter);
   }
 
   /**
@@ -133,7 +130,6 @@ export class GenericDriveBrowser {
       path: virtualPath,
       fileSourcePath: localFilePath,
       spaceInstance: this._spaceInstance,
-      spaceFileListManager: this._spaceFileListManager,
       spaceFileManager: this._spaceFileManager,
       sessionManager: this._sessionManager,
     });
@@ -184,7 +180,6 @@ export class LocalDriveBrowser extends GenericDriveBrowser {
    * @param params - Browser options.
    * @param params.path - virtual space file path
    * @param params.spaceInstance - Associated space for the file hierarchy
-   * @param params.spaceFileListManager - the file-list manager instance
    * @param params.spaceFileManager - the file manager instance.
    * @param params.sessionManager - Session manager used for credentials and database access.
    */
@@ -228,8 +223,7 @@ export class LocalDriveBrowser extends GenericDriveBrowser {
             path: virtualPath,
             fileSourcePath: registry.fileSourcePath,
             spaceInstance: this._spaceInstance,
-            spaceFileListManager: this._spaceFileListManager,
-            spaceFileManager: this._spaceFileManager,
+                  spaceFileManager: this._spaceFileManager,
             sessionManager: this._sessionManager,
           });
 
@@ -254,7 +248,6 @@ export class LocalDriveBrowser extends GenericDriveBrowser {
     return new LocalDriveBrowser({
       spaceInstance: this._spaceInstance,
       path: joined,
-      spaceFileListManager: this._spaceFileListManager,
       spaceFileManager: this._spaceFileManager,
       sessionManager: this._sessionManager,
     });
@@ -269,7 +262,6 @@ export class SpaceDriveBrowser extends GenericDriveBrowser {
    * @param params - Browser options.
    * @param params.path - virtual space file path
    * @param params.spaceInstance - Associated space for the file hierarchy
-   * @param params.spaceFileListManager - the file-list manager instance
    * @param params.spaceFileManager - the file manager instance.
    * @param params.sessionManager - Session manager used for credentials and database access.
    */
@@ -293,7 +285,6 @@ export class SpaceDriveBrowser extends GenericDriveBrowser {
     const entry = new SpaceFileEntry({
       path: posixPathJoin('/', base, spaceFilePath),
       spaceInstance: this._spaceInstance,
-      spaceFileListManager: this._spaceFileListManager,
       spaceFileManager: this._spaceFileManager,
       sessionManager: this._sessionManager,
     });
@@ -314,7 +305,6 @@ export class SpaceDriveBrowser extends GenericDriveBrowser {
     return new SpaceDriveBrowser({
       spaceInstance: this._spaceInstance,
       path: joined,
-      spaceFileListManager: this._spaceFileListManager,
       spaceFileManager: this._spaceFileManager,
       sessionManager: this._sessionManager,
     });
@@ -327,7 +317,6 @@ export class SpaceDriveBrowser extends GenericDriveBrowser {
     return new LocalDriveBrowser({
       spaceInstance: this._spaceInstance,
       path: this._path,
-      spaceFileListManager: this._spaceFileListManager,
       spaceFileManager: this._spaceFileManager,
       sessionManager: this._sessionManager,
     });

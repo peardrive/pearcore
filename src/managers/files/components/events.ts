@@ -4,7 +4,7 @@ import { getSpace, getSpaceToTopicMap } from '@/utils/space.js';
 import { createSpaceFileEventMessage } from '@/utils/protocol';
 import type { SignedSpaceFileRecord } from '@/utils/protocol';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
-import type { SpaceFileRecordTuple } from '@/utils/files';
+import type { FileRecordTuple } from '@/utils/files';
 import type { Database } from '@/types/database.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { SocketManager } from '@/managers/sockets.js';
@@ -13,7 +13,7 @@ import type { MessageManager } from '@/managers/message.js';
 export type SpaceFileEventMode = 'add' | 'remove';
 
 /** Tuple broadcast as one file-event entry. */
-export type SpaceFileEventEntry = SpaceFileRecordTuple;
+export type SpaceFileEventEntry = FileRecordTuple;
 
 /** Managers required by {@link FileEventBroadcaster}. */
 export interface FileEventBroadcasterDependencies {

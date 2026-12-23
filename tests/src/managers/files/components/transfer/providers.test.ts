@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { MockCoreFactory } from '../../../../../helpers/mock.js';
 import { now } from '@/utils/general.js';
 import { ProviderList } from '@/managers/files/components/transfer/providers.js';
+import { FileRecords } from '@/managers/files/components/records.js';
 
 describe('ProviderList', () => {
   const SPACE_FILE_PATH = '/doc.txt';
@@ -10,7 +11,7 @@ describe('ProviderList', () => {
 
   let factory: MockCoreFactory;
   let publicKey: any;
-  let spaceFileListManager: any;
+  let fileRecords: any;
   let onDrop: any;
   let providerList: any;
 
@@ -21,9 +22,11 @@ describe('ProviderList', () => {
 
     onDrop = vi.fn();
     publicKey = core.publicKey;
-    spaceFileListManager = core.managers.spaceFileList;
+    fileRecords = new FileRecords(core.emitter, {
+      sessionManager: core.managers.session,
+    });
     providerList = new ProviderList({
-      spaceFileListManager: spaceFileListManager,
+      fileRecords: fileRecords,
       topic: TOPIC,
       spaceFilePath: SPACE_FILE_PATH,
       rootHash: ROOT_HASH,
@@ -36,7 +39,7 @@ describe('ProviderList', () => {
   });
 
   it('should add a new provider with an unkown lastRequestableLeaf', () => {
-    spaceFileListManager.add({
+    fileRecords.add({
       topic: TOPIC,
       path: SPACE_FILE_PATH,
       rootHash: ROOT_HASH,
@@ -53,7 +56,7 @@ describe('ProviderList', () => {
   });
 
   it('should not add provider from another file or rootHash', () => {
-    spaceFileListManager.add({
+    fileRecords.add({
       topic: TOPIC,
       path: 'random1',
       rootHash: ROOT_HASH,
@@ -62,7 +65,7 @@ describe('ProviderList', () => {
       publicKey,
     });
 
-    spaceFileListManager.add({
+    fileRecords.add({
       topic: TOPIC,
       path: SPACE_FILE_PATH,
       rootHash: 'random2',
@@ -77,7 +80,7 @@ describe('ProviderList', () => {
   });
 
   it('should add every peer listed for the space file', () => {
-    spaceFileListManager.add({
+    fileRecords.add({
       topic: TOPIC,
       path: SPACE_FILE_PATH,
       rootHash: ROOT_HASH,
@@ -86,7 +89,7 @@ describe('ProviderList', () => {
       publicKey: 'A1',
     });
 
-    spaceFileListManager.add({
+    fileRecords.add({
       topic: TOPIC,
       path: SPACE_FILE_PATH,
       rootHash: ROOT_HASH,
@@ -103,7 +106,7 @@ describe('ProviderList', () => {
   });
 
   it('should drop a provider that is no longer listed and call onDrop', () => {
-    spaceFileListManager.add({
+    fileRecords.add({
       topic: TOPIC,
       path: SPACE_FILE_PATH,
       rootHash: ROOT_HASH,
@@ -114,7 +117,7 @@ describe('ProviderList', () => {
 
     providerList.refresh();
 
-    spaceFileListManager.remove({
+    fileRecords.remove({
       topic: TOPIC,
       path: SPACE_FILE_PATH,
       rootHash: ROOT_HASH,

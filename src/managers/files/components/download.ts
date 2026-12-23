@@ -21,7 +21,7 @@ import type { SessionManager } from '@/managers/session.js';
 import type { SocketManager } from '@/managers/sockets.js';
 import type { MessageManager } from '@/managers/message.js';
 import type { ConnectionManager } from '@/managers/connection.js';
-import type { SpaceFileListManager } from '@/managers/files/files.js';
+import type { FileRecords } from '@/managers/files/components/records.js';
 import type { FilePipelineManager } from '@/managers/files/components/pipelines.js';
 import { ProviderList } from '@/managers/files/components/transfer/providers.js';
 import { SpaceTreePuller } from '@/managers/files/components/transfer/trees.js';
@@ -66,7 +66,7 @@ export interface SpaceDownloadTaskDependencies {
     SessionManager,
     'getDatabase' | 'session' | 'getAccount' | 'getCredentials' | 'getDownloadConfig'
   >;
-  spaceFileListManager: Pick<SpaceFileListManager, 'get'>;
+  fileRecords: Pick<FileRecords, 'get'>;
   messageManager: Pick<MessageManager, 'sendMessageToSocket'>;
   socketManager: Pick<SocketManager, 'getConnectedSockets'>;
   connectionManager: Pick<ConnectionManager, 'connectWith'>;
@@ -76,7 +76,7 @@ export interface SpaceDownloadTaskDependencies {
 export class SpaceDownloadTask {
   emitter: Pick<EventEmitter, 'on' | 'off'>;
   sessionManager: SpaceDownloadTaskDependencies['sessionManager'];
-  spaceFileListManager: SpaceDownloadTaskDependencies['spaceFileListManager'];
+  fileRecords: SpaceDownloadTaskDependencies['fileRecords'];
   messageManager: SpaceDownloadTaskDependencies['messageManager'];
   socketManager: SpaceDownloadTaskDependencies['socketManager'];
   connectionManager: SpaceDownloadTaskDependencies['connectionManager'];
@@ -121,7 +121,7 @@ export class SpaceDownloadTask {
   constructor(emitter: Pick<EventEmitter, 'on' | 'off'>, managers: SpaceDownloadTaskDependencies) {
     this.emitter = emitter;
     this.sessionManager = managers.sessionManager;
-    this.spaceFileListManager = managers.spaceFileListManager;
+    this.fileRecords = managers.fileRecords;
     this.messageManager = managers.messageManager;
     this.socketManager = managers.socketManager;
     this.connectionManager = managers.connectionManager;
@@ -219,7 +219,7 @@ export class SpaceDownloadTask {
 
   _buildStack() {
     this.providerList = new ProviderList({
-      spaceFileListManager: this.spaceFileListManager,
+      fileRecords: this.fileRecords,
       topic: this.topic!,
       spaceFilePath: this.spaceFilePath!,
       rootHash: this.rootHash!,
