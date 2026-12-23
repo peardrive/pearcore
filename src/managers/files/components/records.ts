@@ -33,19 +33,8 @@ type FileRecordAddDecision =
       previousRootHash?: string;
     };
 
-export class FileRecords {
-  private sessionManager: FileRecordsDependencies['sessionManager'];
-  private records: FileRecordMap;
-
-  constructor(
-    _emitter: EventEmitter,
-    managers: FileRecordsDependencies,
-  ) {
-    this.sessionManager = managers.sessionManager;
-
-    this.records = {};
-  }
-
+/** Decides whether incoming provider records are accepted into a path. */
+export class FileRecordPolicy {
   /**
    * Decide whether a provider record would be added to a path's variants.
    *
@@ -60,7 +49,7 @@ export class FileRecords {
    * @param record - Candidate provider record.
    * @returns Whether the record is accepted and, if moving, from which variant.
    */
-  private decideAdd(
+  add(
     variants: FileRecordVariants | undefined,
     record: FileRecordCandidate,
   ): FileRecordAddDecision {
@@ -99,9 +88,9 @@ export class FileRecords {
    *
    * @param variants - Mutable variants of the path.
    * @param record - Candidate provider record.
-   * @param decision - Decision from {@link decideAdd}.
+   * @param decision - Decision from {@link FileRecordPolicy.add}.
    */
-  private applyAdd(
+  apply(
     variants: FileRecordVariants,
     record: FileRecordCandidate,
     decision: FileRecordAddDecision,
@@ -133,6 +122,22 @@ export class FileRecords {
     }
 
     targetVariant.peers[record.publicKey] = peerRecord;
+  }
+}
+
+export class FileRecords {
+  private sessionManager: FileRecordsDependencies['sessionManager'];
+  private records: FileRecordMap;
+  private fileRecordPolicy: FileRecordPolicy;
+
+  constructor(
+    _emitter: EventEmitter,
+    managers: FileRecordsDependencies,
+  ) {
+    this.sessionManager = managers.sessionManager;
+    this.fileRecordPolicy = new FileRecordPolicy();
+
+    this.records = {};
   }
 
   /**
@@ -268,14 +273,14 @@ export class FileRecords {
     const spaceFiles = this.records[topic];
 
     const record = { rootHash, publicKey, timestamp, signature };
-    const decision = this.decideAdd(spaceFiles[path], record);
+    const decision = this.fileRecordPolicy.add(spaceFiles[path], record);
     if (!decision.accepted) return;
 
     if (!spaceFiles[path]) {
       spaceFiles[path] = {};
     }
 
-    this.applyAdd(spaceFiles[path], record, decision);
+    this.fileRecordPolicy.apply(spaceFiles[path], record, decision);
   }
 
   /**
@@ -395,10 +400,10 @@ export class FileRecords {
               signature: remoteInfo.signature,
             };
             const workingVariants = getWorkingVariants(path, localPath);
-            const decision = this.decideAdd(workingVariants, record);
+            const decision = this.fileRecordPolicy.add(workingVariants, record);
 
             if (decision.accepted) {
-              this.applyAdd(workingVariants, record, decision);
+              this.fileRecordPolicy.apply(workingVariants, record, decision);
               relevantPeers[publicKey] = { ...remoteInfo };
             }
           }
