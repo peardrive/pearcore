@@ -63,6 +63,11 @@ export class SequentialWriter {
     );
   }
 
+  /** Index of the next leaf the writer expects (one past the last written). */
+  getNextExpectedLeaf() {
+    return this.nextExpectedLeaf;
+  }
+
   /**
    * Inserts the buffer into the Writer's queue
    * @param leafIndex - Index of the leaf within the file.

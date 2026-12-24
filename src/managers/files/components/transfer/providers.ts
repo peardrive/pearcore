@@ -7,6 +7,7 @@ export interface ProviderInfo {
 /** Managers and file identity required by {@link ProviderList}. */
 export interface ProviderListDependencies {
   fileRecords: Pick<FileRecords, 'get'>;
+  
   topic: string;
   spaceFilePath: string;
   rootHash: string;
@@ -21,6 +22,17 @@ export class ProviderList {
   private onDrop: ((publicKey: string) => void) | undefined;
   private providers: Map<string, ProviderInfo>;
 
+  /**
+   * Creates a provider list for one file variant, backed by the shared file
+   * records store.
+   *
+   * @param params - Provider list dependencies.
+   * @param params.fileRecords - File records store used to resolve providers.
+   * @param params.topic - Space topic hash.
+   * @param params.spaceFilePath - File path within the space.
+   * @param params.rootHash - Root hash of the file variant.
+   * @param params.onDrop - Optional callback invoked when a provider is removed.
+   */
   constructor({
     fileRecords,
     topic,

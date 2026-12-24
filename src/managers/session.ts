@@ -131,10 +131,42 @@ export const DEFAULT_FILES_INDEXING: FilesIndexingSession = {
   waitForInit: false,
 };
 
+export interface DownloadAdvertisementSession {
+  /** Master switch for advertising this peer as a file provider. */
+  enabled: boolean;
+  /** Broadcast an `add` file event once a download has fully completed. */
+  onComplete: boolean;
+  /** Allow advertising before completion when the file is large enough. */
+  partial: boolean;
+  /**
+   * Minimum full file size in bytes eligible for partial advertisement.
+   * Smaller files are not worth the network overhead of a partial provider.
+   */
+  minFileSize: number;
+  /** Minimum number of downloaded bytes before partial advertisement. */
+  minDownloadedBytes: number;
+  /** Minimum download progress ratio (`0`..`1`) before partial advertisement. */
+  minProgress: number;
+}
+
+/** Defaults for `download.advertisement`, also used when omitted. */
+export const DEFAULT_DOWNLOAD_ADVERTISEMENT: DownloadAdvertisementSession = {
+  enabled: true,
+  onComplete: true,
+  partial: true,
+  // only large files benefit enough from off-loading to justify the overhead
+  minFileSize: 100 * 1024 * 1024, // 100MB
+  minDownloadedBytes: 0,
+  minProgress: 0,
+};
+
 export interface DownloadSession {
   heatbeatInterval: number;
+  /** Correctly-spelled alias for `heatbeatInterval`; takes precedence when set. */
+  heartbeatInterval?: number;
   requestTimeout: number;
   assignedChunkSize: number;
+  advertisement: DownloadAdvertisementSession;
   [key: string]: unknown;
 }
 
@@ -251,6 +283,7 @@ function createDefaultSession(): SessionState {
       requestTimeout: 64000, // 64-seconds - 100KB/s for 16MB chunk assigned for delivery
       // number of leaves assigned to provider each cycle
       assignedChunkSize: 64, // 64 x 256KB => 16MB
+      advertisement: { ...DEFAULT_DOWNLOAD_ADVERTISEMENT },
     },
   };
 }

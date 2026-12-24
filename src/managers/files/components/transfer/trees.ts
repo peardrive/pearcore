@@ -145,7 +145,7 @@ export class SpaceTreePuller {
     if (this.isPending(publicKey)) return false;
 
     // should request if no context about provider's leaves is maintained.
-    if (!info || !info.lastRequestableLeaf) return true;
+    if (!info || info.lastRequestableLeaf === undefined) return true;
 
     // this means Merkle Tree is not maintained internally, request is required to maintain the full tree.
     if (!knownLeafCount) return true;
