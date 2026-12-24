@@ -128,6 +128,19 @@ export class SpaceTreePuller {
   }
 
   /**
+   * Drop pending tree requests for a peer, for example after it disconnects,
+   * so it can be asked again once it reconnects.
+   * @param publicKey - Peer's publicKey
+   */
+  clearPending(publicKey: string) {
+    for (const [nonce, pending] of this.pendingRequests) {
+      if (pending === publicKey) {
+        this.pendingRequests.delete(nonce);
+      }
+    }
+  }
+
+  /**
    *
    * @param publicKey - Peer's publicKey
    * @param info

@@ -81,6 +81,18 @@ describe('SpaceTreePuller', () => {
     expect(puller.isPending(primaryCore.publicKey)).toBe(true);
   });
 
+  it('should clear pending requests for a disconnected peer', async () => {
+    await puller.request(primaryCore.publicKey);
+    expect(puller.isPending(primaryCore.publicKey)).toBe(true);
+
+    puller.clearPending(primaryCore.publicKey);
+
+    expect(puller.isPending(primaryCore.publicKey)).toBe(false);
+    expect(puller.shouldRequest(primaryCore.publicKey, undefined, null)).toBe(
+      true,
+    );
+  });
+
   it('should ask to connect and record nothing for a peer with no active connection', async () => {
     const isolatedCore = await factory.createCore('isolated');
     const connectSpy = vi.spyOn(puller.connectionManager, 'connectWith');

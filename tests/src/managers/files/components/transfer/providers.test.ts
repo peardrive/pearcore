@@ -10,7 +10,7 @@ describe('ProviderList', () => {
   const TOPIC = 'topic1';
 
   let factory: MockCoreFactory;
-  let publicKey: any;
+  let localPublicKey: string;
   let fileRecords: any;
   let onDrop: any;
   let providerList: any;
@@ -21,11 +21,12 @@ describe('ProviderList', () => {
     const core = await factory.createCore();
 
     onDrop = vi.fn();
-    publicKey = core.publicKey;
+    localPublicKey = core.publicKey!;
     fileRecords = new FileRecords(core.emitter, {
       sessionManager: core.managers.session,
     });
     providerList = new ProviderList({
+      publicKey: localPublicKey,
       fileRecords: fileRecords,
       topic: TOPIC,
       spaceFilePath: SPACE_FILE_PATH,
@@ -45,14 +46,31 @@ describe('ProviderList', () => {
       rootHash: ROOT_HASH,
       timestamp: now(),
       signature: 'abc',
-      publicKey,
+      publicKey: 'A1',
     });
 
     providerList.refresh();
-    expect(providerList.has(publicKey)).toBe(true);
-    expect(providerList.get(publicKey)).toEqual({
+    expect(providerList.has('A1')).toBe(true);
+    expect(providerList.get('A1')).toEqual({
       lastRequestableLeaf: undefined,
     });
+  });
+
+  it('should never list the local peer as a provider', () => {
+    fileRecords.add({
+      topic: TOPIC,
+      path: SPACE_FILE_PATH,
+      rootHash: ROOT_HASH,
+      timestamp: now(),
+      signature: 'abc',
+      publicKey: localPublicKey,
+    });
+
+    providerList.refresh();
+
+    expect(providerList.has(localPublicKey)).toBe(false);
+    expect([...providerList.peers()]).toEqual([]);
+    expect(onDrop).not.toHaveBeenCalled();
   });
 
   it('should not add provider from another file or rootHash', () => {
@@ -62,7 +80,7 @@ describe('ProviderList', () => {
       rootHash: ROOT_HASH,
       timestamp: now(),
       signature: 'abc',
-      publicKey,
+      publicKey: 'A1',
     });
 
     fileRecords.add({
@@ -71,7 +89,7 @@ describe('ProviderList', () => {
       rootHash: 'random2',
       timestamp: now(),
       signature: 'abc',
-      publicKey,
+      publicKey: 'A1',
     });
 
     providerList.refresh();
@@ -127,5 +145,30 @@ describe('ProviderList', () => {
     providerList.refresh();
     expect(providerList.has('A1')).toBe(false);
     expect(onDrop).toHaveBeenCalledOnce();
+  });
+
+  it('should remove a provider locally and keep it excluded across refreshes', () => {
+    fileRecords.add({
+      topic: TOPIC,
+      path: SPACE_FILE_PATH,
+      rootHash: ROOT_HASH,
+      timestamp: now(),
+      signature: 'abc',
+      publicKey: 'A1',
+    });
+
+    providerList.refresh();
+    providerList.remove('A1');
+
+    expect(providerList.has('A1')).toBe(false);
+    expect(onDrop).toHaveBeenCalledOnce();
+
+    // the file record still exists, but the peer is disconnected
+    providerList.refresh();
+    expect(providerList.has('A1')).toBe(false);
+
+    providerList.restore('A1');
+    providerList.refresh();
+    expect(providerList.has('A1')).toBe(true);
   });
 });

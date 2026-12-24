@@ -361,6 +361,79 @@ describe('SpaceDownloadTask', () => {
       expect(downloadTask.getProgress().percent).toBe(100);
     },
   );
+
+  it(
+    'should drop a disconnected provider and resume after it reconnects',
+    { timeout: 30000 },
+    async () => {
+      const spaceFileManager = downloaderCore.managers.spaceFiles;
+      const session = downloaderCore.managers.session;
+      session.set('download.assignedChunkSize', 1);
+
+      const destination = path.join(
+        temporaryDirectory,
+        'disconnect-reconnect.bin',
+      );
+      const downloadTask = spaceFileManager.createDownloadTask();
+      const key = spaceFileManager.generateDownloadKey();
+      spaceFileManager.downloadTasks.set(key, downloadTask);
+      downloadTask.setKey(key);
+
+      await downloadTask.setTask({
+        space,
+        spaceFilePath: SPACE_FILE_PATH,
+        rootHash,
+        finalDestination: destination,
+      });
+
+      let disconnected = false;
+      downloadTask.onProgress((snapshot: any) => {
+        if (
+          !disconnected &&
+          snapshot.percent !== null &&
+          snapshot.percent > 0 &&
+          snapshot.percent < 100
+        ) {
+          disconnected = true;
+          factory.disconnect(providerCore, downloaderCore);
+        }
+      });
+
+      await downloadTask.start();
+      await vi.waitFor(
+        () => {
+          expect(disconnected).toBe(true);
+        },
+        { timeout: 10000, interval: 10 },
+      );
+
+      const providerKey = providerCore.publicKey;
+      expect(downloadTask.providerList.has(providerKey)).toBe(false);
+      expect(downloadTask.scheduler.assignments.has(providerKey)).toBe(false);
+      expect(downloadTask.scheduler.queue.length).toBeGreaterThan(0);
+      expect(downloadTask.puller.isPending(providerKey)).toBe(false);
+
+      // The stale file record still lists the peer, but refreshes keep it out
+      // until a new connection is established.
+      downloadTask.providerList.refresh();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(downloadTask.providerList.has(providerKey)).toBe(false);
+      expect(downloadTask.downloadComplete).toBe(false);
+
+      // Reconnecting restores the provider and the task finishes without
+      // staying attached to a dead peer.
+      factory.connect(providerCore, downloaderCore);
+
+      await vi.waitFor(
+        () => {
+          expect(downloadTask.downloadComplete).toBe(true);
+        },
+        { timeout: 20000, interval: 50 },
+      );
+
+      expect(downloadTask.getProgress().percent).toBe(100);
+    },
+  );
 });
 
 describe('Partial download provider', () => {

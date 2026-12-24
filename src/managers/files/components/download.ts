@@ -71,6 +71,16 @@ interface SpaceFileTreeResponseEvent {
   message: SpaceFileTreeResponseMessage;
 }
 
+/** Incoming `Disconnect` event context. */
+interface DisconnectEvent {
+  publicKey: string;
+}
+
+/** Incoming `Connection` event context. */
+interface ConnectionEvent {
+  publicKey: string;
+}
+
 /** Managers required by {@link SpaceDownloadTask}. */
 export interface SpaceDownloadTaskDependencies {
   sessionManager: Pick<
@@ -129,6 +139,8 @@ export class SpaceDownloadTask {
   _onProviderEvent: (() => void) | null;
   _onTreeResponse: ((context: SpaceFileTreeResponseEvent) => void) | null;
   _onHashList: ((context: SpaceHashListEvent) => void) | null;
+  _onDisconnect: ((context: DisconnectEvent) => void) | null;
+  _onConnection: ((context: ConnectionEvent) => void) | null;
 
   providerList: ProviderList | null;
   puller: SpaceTreePuller | null;
@@ -180,6 +192,8 @@ export class SpaceDownloadTask {
     this._onProviderEvent = null;
     this._onTreeResponse = null;
     this._onHashList = null;
+    this._onDisconnect = null;
+    this._onConnection = null;
 
     this.providerList = null;
     this.puller = null;
@@ -258,6 +272,7 @@ export class SpaceDownloadTask {
 
   _buildStack() {
     this.providerList = new ProviderList({
+      publicKey: this.sessionManager.getCredentials().publicKey,
       fileRecords: this.fileRecords,
       topic: this.topic!,
       spaceFilePath: this.spaceFilePath!,
@@ -414,14 +429,29 @@ export class SpaceDownloadTask {
       this.onTreeResponse(message).catch((err: unknown) => logger.warn(err));
     const onHashList = (context: SpaceHashListEvent) =>
       this.onSpaceHashList(context).catch((err: unknown) => logger.warn(err));
+    const onDisconnect = ({ publicKey }: DisconnectEvent) => {
+      this.providerList?.remove(publicKey);
+      this.puller?.clearPending(publicKey);
+      if (!this.paused) this.scheduler?.assign();
+    };
+    const onConnection = ({ publicKey }: ConnectionEvent) => {
+      this.providerList?.restore(publicKey);
+      if (this.paused) return;
+      this.providerList?.refresh();
+      void this.heartbeat();
+    };
 
     this._onProviderEvent = onProviderEvent;
     this._onTreeResponse = onTreeResponse;
     this._onHashList = onHashList;
+    this._onDisconnect = onDisconnect;
+    this._onConnection = onConnection;
 
     this.emitter.on(EVENTS.SpaceFileEvent, onProviderEvent);
     this.emitter.on(EVENTS.SpaceFileTreeResponse, onTreeResponse);
     this.emitter.on(EVENTS.SpaceHashList, onHashList);
+    this.emitter.on(EVENTS.Disconnect, onDisconnect);
+    this.emitter.on(EVENTS.Connection, onConnection);
 
     this._started = true;
     this.providerList!.refresh();
@@ -565,6 +595,16 @@ export class SpaceDownloadTask {
     if (this._onHashList) {
       this.emitter.off(EVENTS.SpaceHashList, this._onHashList);
       this._onHashList = null;
+    }
+
+    if (this._onDisconnect) {
+      this.emitter.off(EVENTS.Disconnect, this._onDisconnect);
+      this._onDisconnect = null;
+    }
+
+    if (this._onConnection) {
+      this.emitter.off(EVENTS.Connection, this._onConnection);
+      this._onConnection = null;
     }
 
     await this.writer?.close();
