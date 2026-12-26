@@ -13,10 +13,13 @@ import type { ConnectionManager } from '@/managers/connection.js';
 const logger: Logger = createChild('SpaceTreePuller');
 
 /** A failed tree-response verification. */
-export type SpaceTreeVerificationFailure = OperationResult<false>;
+export interface SpaceTreeVerificationFailure extends OperationResult {
+  succeed: false;
+}
 
 /** A successful tree-response verification. */
-export interface SpaceTreeVerificationSuccess extends OperationResult<true> {
+export interface SpaceTreeVerificationSuccess extends OperationResult {
+  succeed: true;
   publicKey: string;
   tree: MerkleTree;
   lastRequestableLeaf: number;

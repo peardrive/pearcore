@@ -7,28 +7,20 @@
  * interfaces in every module.
  */
 
-/** Base shape for an outcome carrying a human-readable reason. */
-export interface ReasonedResult {
+/** Outcome of validating input: whether it passed and why. */
+export interface ValidationResult {
+  /** True when the input passed every rule. */
+  isValid: boolean;
   /** Human-readable outcome: the failure reason, or a success description. */
   reason: string;
 }
 
-/**
- * Outcome of validating input.
- *
- * A validator reports whether the input passed every rule and, when it did
- * not, a human-readable reason.
- */
-export interface ValidationResult extends ReasonedResult {
-  /** True when the input passed every rule. */
-  isValid: boolean;
-}
-
 /** Outcome of an operation that either succeeds or fails. */
-export interface OperationResult<Success extends boolean = boolean>
-  extends ReasonedResult {
+export interface OperationResult {
   /** True when the operation succeeded. */
-  succeed: Success;
+  succeed: boolean;
+  /** Human-readable outcome: the failure reason, or a success description. */
+  reason: string;
 }
 
 /**
