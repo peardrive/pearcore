@@ -17,11 +17,7 @@ import {
   validPayload,
 } from '@/protocols/shared/guards.js';
 import type { FileRecordTuple } from '@/utils/files';
-
-type SpaceFileEventPayload = Array<{
-  action: string;
-  files: FileRecordTuple[];
-}>;
+import type { SpaceFileEventPayload } from '@/utils/protocol/types/files.js';
 
 export class SpaceFileEventHandler extends BaseProtocolHandler {
   /**

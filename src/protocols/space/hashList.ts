@@ -7,13 +7,14 @@ import {
   createSpaceSyncMessage,
   validateSpaceHashListPayload,
 } from '@/utils/protocol';
+import type { SpaceHashListPayload } from '@/utils/protocol/types/space.js';
 import { getSpace, getTopicToSpaceMap } from '@/utils/space.js';
 import { notRelayed, validPayload } from '@/protocols/shared/guards.js';
 
 export class SpaceHashListHandler extends BaseProtocolHandler {
   override async handle(
     socket: ProtocolSocket,
-    message: ProtocolMessage<string[]>,
+    message: ProtocolMessage<SpaceHashListPayload>,
     info: PeerInfo,
   ): Promise<void> {
     const ctx = this.context(socket, message, info);

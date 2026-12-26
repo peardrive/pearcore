@@ -10,7 +10,7 @@ import {
   type MessageBound,
   type RangeParams,
 } from '@/utils/message.js';
-import type { NegentropyRange } from '@/utils/protocol';
+import type { NegentropyRange } from '@/utils/protocol/types/message.js';
 import type { SessionManager } from '@/managers/session.js';
 
 /** Local role in one reconciliation session. */

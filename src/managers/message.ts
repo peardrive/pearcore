@@ -24,7 +24,7 @@ import {
   validateBaseMessage,
   verifyMessageSignature,
 } from '@/utils/protocol';
-import type { SignedProtocolMessage } from '@/utils/protocol';
+import type { SignedProtocolMessage } from '@/utils/protocol/types/base.js';
 import { pushMessageToHistory } from '@/utils/message.js';
 import type { Database } from '@/types/database.js';
 

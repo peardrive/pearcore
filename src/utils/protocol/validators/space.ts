@@ -2,7 +2,7 @@ import { isString, validateHexString } from '@/utils/general.js';
 import { validateSpaceContext } from '@/utils/space.js';
 import type { ValidationResult } from '@/utils/validation.js';
 import type { ValidationRule } from '../helpers.js';
-import type { ProtocolMessageLike } from '../types.js';
+import type { ProtocolMessageLike } from '../types/base.js';
 
 /**
  * Validates a spaceSync payload.

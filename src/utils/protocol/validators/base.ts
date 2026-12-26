@@ -5,7 +5,7 @@ import {
 } from '@/utils/general.js';
 import type { ValidationResult } from '@/utils/validation.js';
 import type { ValidationRule } from '../helpers.js';
-import type { ProtocolMessageLike } from '../types.js';
+import type { ProtocolMessageLike } from '../types/base.js';
 
 /**
  * Validates a base message object against all required fields and constraints

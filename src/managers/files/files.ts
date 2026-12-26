@@ -198,10 +198,19 @@ export class SpaceFileManager {
     const task = new SpaceDownloadTask(this.emitter, {
       sessionManager: this.sessionManager,
       fileRecords: this.fileRecords,
+      fileEventBroadcaster: this.fileEventBroadcaster,
+      fileWatcher: this.fileWatcher,
       messageManager: this.messageManager,
       socketManager: this.socketManager,
       connectionManager: this.connectionManager,
       pipelines: this.pipelines,
+    });
+
+    task.registerCleanupHook(() => {
+      const key = task.getKey();
+      if (key && this.downloadTasks.get(key) === task) {
+        this.downloadTasks.delete(key);
+      }
     });
 
     return task;

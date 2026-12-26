@@ -3,8 +3,8 @@ import * as MESSAGES from '@/constants/messages.js';
 import { BaseProtocolHandler } from '@/protocols/base.js';
 import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
 import { verifyMerkleTree } from '@/utils/merkletree.js';
-import type { MerkleTree } from '@/utils/merkletree.js';
 import { validateSpaceFileTreeResponsePayload } from '@/utils/protocol';
+import type { SpaceFileTreeResponsePayload } from '@/utils/protocol/types/files.js';
 import { getSpaceByTopicHash } from '@/utils/space.js';
 import {
   canRead,
@@ -12,12 +12,6 @@ import {
   subscribed,
   validPayload,
 } from '@/protocols/shared/guards.js';
-
-type SpaceFileTreeResponsePayload = {
-  tree: MerkleTree;
-  lastRequestableLeaf: number;
-  replyNonce: string;
-};
 
 export class SpaceFileTreeResponseHandler extends BaseProtocolHandler {
   override async handle(

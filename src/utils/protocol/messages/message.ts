@@ -2,15 +2,15 @@ import * as EVENTS from '@/constants/events.js';
 import { nonceIsValid } from '@/utils/general.js';
 import { createBaseMessage } from '../core.js';
 import { isPlainObject } from '../helpers.js';
+import type { SignedProtocolMessage } from '../types/base.js';
 import type {
   DeliveredMessage,
   NegentropyContentCancelInput,
   NegentropyContentDeliveryInput,
   NegentropyContentRequestInput,
   NegentropySyncMessageInput,
-  SignedProtocolMessage,
   SpaceMessageInput,
-} from '../types.js';
+} from '../types/message.js';
 
 /**
  * Creates a signed space message for broadcasting over the network.

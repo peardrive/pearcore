@@ -1,5 +1,5 @@
 import { createSpaceFileTreeRequestMessage } from '@/utils/protocol';
-import type { SignedProtocolMessage } from '@/utils/protocol';
+import type { SpaceFileTreeResponseMessage } from '@/utils/protocol/types/files.js';
 import { verifyMerkleTree } from '@/utils/merkletree.js';
 import type { MerkleTree } from '@/utils/merkletree.js';
 import { createChild } from '@/logger.js';
@@ -10,17 +10,6 @@ import type { MessageManager } from '@/managers/message.js';
 import type { ConnectionManager } from '@/managers/connection.js';
 
 const logger: Logger = createChild('SpaceTreePuller');
-
-/** Payload of an incoming `SpaceFileTreeResponse` message. */
-export interface SpaceFileTreeResponsePayload {
-  tree: MerkleTree;
-  lastRequestableLeaf: number;
-  replyNonce: string;
-}
-
-/** A verified `SpaceFileTreeResponse` message. */
-export type SpaceFileTreeResponseMessage =
-  SignedProtocolMessage<SpaceFileTreeResponsePayload>;
 
 /** A failed tree-response verification. */
 export interface SpaceTreeVerificationFailure {
@@ -128,6 +117,19 @@ export class SpaceTreePuller {
   }
 
   /**
+   * Drop pending tree requests for a peer, for example after it disconnects,
+   * so it can be asked again once it reconnects.
+   * @param publicKey - Peer's publicKey
+   */
+  clearPending(publicKey: string) {
+    for (const [nonce, pending] of this.pendingRequests) {
+      if (pending === publicKey) {
+        this.pendingRequests.delete(nonce);
+      }
+    }
+  }
+
+  /**
    *
    * @param publicKey - Peer's publicKey
    * @param info
@@ -145,7 +147,7 @@ export class SpaceTreePuller {
     if (this.isPending(publicKey)) return false;
 
     // should request if no context about provider's leaves is maintained.
-    if (!info || !info.lastRequestableLeaf) return true;
+    if (!info || info.lastRequestableLeaf === undefined) return true;
 
     // this means Merkle Tree is not maintained internally, request is required to maintain the full tree.
     if (!knownLeafCount) return true;

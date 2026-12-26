@@ -1,6 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import * as EVENTS from '@/constants/events.js';
-import { isDefined } from '@/utils/general.js';
+import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
+import { isDefined, now } from '@/utils/general.js';
 import { getSpace, getSpaceTopicHash } from '@/utils/space.js';
 import { fileExists, posixPathJoin } from '@/utils/system.js';
 import {
@@ -8,24 +9,32 @@ import {
   getFileTreeRecord,
   getTemporarySourcePathForSpaceFile,
   createDownloadRecord,
+  createFileIndexRecord,
   setDownloadAsComplete,
   type DownloadRecord,
 } from '@/utils/files';
 import { parseFilePath } from '@/utils/parsers.js';
 import { createChild } from '@/logger.js';
 import { hex, hash } from '@/utils/crypto';
-import type { SignedProtocolMessage } from '@/utils/protocol';
+import { createSpaceFileRecordSignature } from '@/utils/protocol';
+import type { SpaceFileTreeResponseMessage } from '@/utils/protocol/types/files.js';
+import type { SpaceHashListMessage } from '@/utils/protocol/types/space.js';
 import type { MerkleTree } from '@/utils/merkletree.js';
 import type { Database } from '@/types/database.js';
-import type { SessionManager } from '@/managers/session.js';
+import {
+  DEFAULT_DOWNLOAD_ADVERTISEMENT,
+  type DownloadAdvertisementSession,
+  type SessionManager,
+} from '@/managers/session.js';
 import type { SocketManager } from '@/managers/sockets.js';
 import type { MessageManager } from '@/managers/message.js';
 import type { ConnectionManager } from '@/managers/connection.js';
 import type { FileRecords } from '@/managers/files/components/records.js';
+import type { FileEventBroadcaster } from '@/managers/files/components/events.js';
 import type { FilePipelineManager } from '@/managers/files/components/pipelines.js';
+import type { LocalFileWatcher } from '@/managers/files/components/watcher.js';
 import { ProviderList } from '@/managers/files/components/transfer/providers.js';
 import { SpaceTreePuller } from '@/managers/files/components/transfer/trees.js';
-import type { SpaceFileTreeResponseMessage } from '@/managers/files/components/transfer/trees.js';
 import { LeafDeliveryScheduler } from '@/managers/files/components/transfer/scheduler.js';
 import { SequentialWriter } from '@/managers/files/components/transfer/writer.js';
 import { ProgressTracker } from '@/managers/files/components/progress.js';
@@ -51,7 +60,7 @@ export interface SetDownloadTaskParams {
 
 /** Incoming `SpaceHashList` event context. */
 interface SpaceHashListEvent {
-  message: SignedProtocolMessage<string[]>;
+  message: SpaceHashListMessage;
   topics: string[];
 }
 
@@ -60,13 +69,25 @@ interface SpaceFileTreeResponseEvent {
   message: SpaceFileTreeResponseMessage;
 }
 
+/** Incoming `Disconnect` event context. */
+interface DisconnectEvent {
+  publicKey: string;
+}
+
+/** Incoming `Connection` event context. */
+interface ConnectionEvent {
+  publicKey: string;
+}
+
 /** Managers required by {@link SpaceDownloadTask}. */
 export interface SpaceDownloadTaskDependencies {
   sessionManager: Pick<
     SessionManager,
     'getDatabase' | 'session' | 'getAccount' | 'getCredentials' | 'getDownloadConfig'
   >;
-  fileRecords: Pick<FileRecords, 'get'>;
+  fileRecords: Pick<FileRecords, 'get' | 'add'>;
+  fileEventBroadcaster: Pick<FileEventBroadcaster, 'add'>;
+  fileWatcher: Pick<LocalFileWatcher, 'add'>;
   messageManager: Pick<MessageManager, 'sendMessageToSocket'>;
   socketManager: Pick<SocketManager, 'getConnectedSockets'>;
   connectionManager: Pick<ConnectionManager, 'connectWith'>;
@@ -77,6 +98,8 @@ export class SpaceDownloadTask {
   emitter: Pick<EventEmitter, 'on' | 'off'>;
   sessionManager: SpaceDownloadTaskDependencies['sessionManager'];
   fileRecords: SpaceDownloadTaskDependencies['fileRecords'];
+  fileEventBroadcaster: SpaceDownloadTaskDependencies['fileEventBroadcaster'];
+  fileWatcher: SpaceDownloadTaskDependencies['fileWatcher'];
   messageManager: SpaceDownloadTaskDependencies['messageManager'];
   socketManager: SpaceDownloadTaskDependencies['socketManager'];
   connectionManager: SpaceDownloadTaskDependencies['connectionManager'];
@@ -89,6 +112,9 @@ export class SpaceDownloadTask {
   _started: boolean;
   _pausePromise: Promise<void> | null;
   _onCompleteCallback: (() => void) | null;
+  _cleanupHook: (() => void) | null;
+  _partialAdvertised: boolean;
+  _lastAdvertisementTimestamp: number | null;
 
   // identity
   registryId: number | null;
@@ -111,6 +137,8 @@ export class SpaceDownloadTask {
   _onProviderEvent: (() => void) | null;
   _onTreeResponse: ((context: SpaceFileTreeResponseEvent) => void) | null;
   _onHashList: ((context: SpaceHashListEvent) => void) | null;
+  _onDisconnect: ((context: DisconnectEvent) => void) | null;
+  _onConnection: ((context: ConnectionEvent) => void) | null;
 
   providerList: ProviderList | null;
   puller: SpaceTreePuller | null;
@@ -122,6 +150,8 @@ export class SpaceDownloadTask {
     this.emitter = emitter;
     this.sessionManager = managers.sessionManager;
     this.fileRecords = managers.fileRecords;
+    this.fileEventBroadcaster = managers.fileEventBroadcaster;
+    this.fileWatcher = managers.fileWatcher;
     this.messageManager = managers.messageManager;
     this.socketManager = managers.socketManager;
     this.connectionManager = managers.connectionManager;
@@ -134,6 +164,9 @@ export class SpaceDownloadTask {
     this._started = false;
     this._pausePromise = null;
     this._onCompleteCallback = null;
+    this._cleanupHook = null;
+    this._partialAdvertised = false;
+    this._lastAdvertisementTimestamp = null;
 
     // identity
     this.registryId = null;
@@ -157,6 +190,8 @@ export class SpaceDownloadTask {
     this._onProviderEvent = null;
     this._onTreeResponse = null;
     this._onHashList = null;
+    this._onDisconnect = null;
+    this._onConnection = null;
 
     this.providerList = null;
     this.puller = null;
@@ -174,7 +209,23 @@ export class SpaceDownloadTask {
   }
 
   get heartbeatIntervalMs(): number {
-    return this.session.get<number>('download.heatbeatInterval')!;
+    const configured =
+      this.session.get<number>('download.heartbeatInterval') ??
+      this.session.get<number>('download.heatbeatInterval');
+
+    return configured ?? 5000;
+  }
+
+  /** Advertisement configuration with defaults applied when omitted. */
+  get advertisementConfig(): DownloadAdvertisementSession {
+    const config = this.session.get<Partial<DownloadAdvertisementSession>>(
+      'download.advertisement',
+    );
+
+    return {
+      ...DEFAULT_DOWNLOAD_ADVERTISEMENT,
+      ...(config ?? {}),
+    };
   }
 
   /**
@@ -219,6 +270,7 @@ export class SpaceDownloadTask {
 
   _buildStack() {
     this.providerList = new ProviderList({
+      publicKey: this.sessionManager.getCredentials().publicKey,
       fileRecords: this.fileRecords,
       topic: this.topic!,
       spaceFilePath: this.spaceFilePath!,
@@ -375,18 +427,34 @@ export class SpaceDownloadTask {
       this.onTreeResponse(message).catch((err: unknown) => logger.warn(err));
     const onHashList = (context: SpaceHashListEvent) =>
       this.onSpaceHashList(context).catch((err: unknown) => logger.warn(err));
+    const onDisconnect = ({ publicKey }: DisconnectEvent) => {
+      this.providerList?.remove(publicKey);
+      this.puller?.clearPending(publicKey);
+      if (!this.paused) this.scheduler?.assign();
+    };
+    const onConnection = ({ publicKey }: ConnectionEvent) => {
+      this.providerList?.restore(publicKey);
+      if (this.paused) return;
+      this.providerList?.refresh();
+      void this.heartbeat();
+    };
 
     this._onProviderEvent = onProviderEvent;
     this._onTreeResponse = onTreeResponse;
     this._onHashList = onHashList;
+    this._onDisconnect = onDisconnect;
+    this._onConnection = onConnection;
 
     this.emitter.on(EVENTS.SpaceFileEvent, onProviderEvent);
     this.emitter.on(EVENTS.SpaceFileTreeResponse, onTreeResponse);
     this.emitter.on(EVENTS.SpaceHashList, onHashList);
+    this.emitter.on(EVENTS.Disconnect, onDisconnect);
+    this.emitter.on(EVENTS.Connection, onConnection);
 
     this._started = true;
     this.providerList!.refresh();
 
+    await this.maybeAdvertisePartial();
     await this.heartbeat();
     this._startHeartbeatTimer();
   }
@@ -527,6 +595,16 @@ export class SpaceDownloadTask {
       this._onHashList = null;
     }
 
+    if (this._onDisconnect) {
+      this.emitter.off(EVENTS.Disconnect, this._onDisconnect);
+      this._onDisconnect = null;
+    }
+
+    if (this._onConnection) {
+      this.emitter.off(EVENTS.Connection, this._onConnection);
+      this._onConnection = null;
+    }
+
     await this.writer?.close();
     await this.releaseWritePipeline();
   }
@@ -559,7 +637,9 @@ export class SpaceDownloadTask {
     if (!result.succeed) return;
 
     const { publicKey, tree, lastRequestableLeaf } = result;
-    this.providerList!.setAdvertisedLeaf(publicKey, lastRequestableLeaf);
+    // Providers report the number of requestable leaves (an exclusive upper
+    // bound); the scheduler and provider list track the inclusive last leaf.
+    this.providerList!.setAdvertisedLeaf(publicKey, lastRequestableLeaf - 1);
 
     if (!this.tree) {
       await this.adoptTree(tree);
@@ -596,6 +676,10 @@ export class SpaceDownloadTask {
       this.registryId = registryId;
     }
 
+    // Persist the Merkle tree so this registry can answer tree requests and
+    // serve available leaves while the download is still in progress.
+    await createFileIndexRecord(this.db, this.registryId, tree);
+
     const fileHandler =
       this.writer?.fileHandler ?? (await this.acquireWritePipeline());
 
@@ -615,6 +699,7 @@ export class SpaceDownloadTask {
       leafCount: this.leafCount,
     });
     this.scheduler!.seed(this.nextExpectedLeaf, this.leafCount - 1);
+    await this.maybeAdvertisePartial();
   }
 
   /**
@@ -630,6 +715,14 @@ export class SpaceDownloadTask {
       await this.releaseWritePipeline();
 
       await setDownloadAsComplete(this.db, this.registryId!);
+
+      // Keep the completed file under the local watcher so later edits
+      // re-index and update the advertised record.
+      this.fileWatcher.add(this.finalDestination!);
+
+      // Advertise the local peer as a full provider now that the final file is
+      // in place and the download record is gone.
+      await this.advertiseOnComplete();
     } finally {
       await this.stop();
       this._finishing = false;
@@ -638,6 +731,10 @@ export class SpaceDownloadTask {
     // The final file is in place and the download record is gone, so observers
     // can treat the destination as readable.
     this.downloadComplete = true;
+
+    try {
+      this._cleanupHook?.();
+    } catch (error) {} // fire and forget
 
     try {
       this._onCompleteCallback?.();
@@ -674,11 +771,16 @@ export class SpaceDownloadTask {
     }
 
     const { status } = await this.writer!.flush();
+    this.nextExpectedLeaf = this.writer!.getNextExpectedLeaf();
+
     if (status === 'complete') {
       await this.finish();
       return;
     }
 
+    if (this.paused) return;
+
+    await this.maybeAdvertisePartial();
     if (this.paused) return;
     this.scheduler!.assign();
   }
@@ -732,6 +834,99 @@ export class SpaceDownloadTask {
   }
 
   /**
+   * Advertise this peer before completion when the download is large enough
+   * and enough of it is already available locally.
+   */
+  private async maybeAdvertisePartial(): Promise<void> {
+    if (this._partialAdvertised || !this.registryId || !this.tree) return;
+
+    const availableLeaves =
+      this.writer?.getNextExpectedLeaf() ?? this.nextExpectedLeaf;
+
+    if (!this.canAdvertisePartial(availableLeaves)) return;
+
+    // Mark before publishing so a failed attempt is not retried on every
+    // subsequent leaf flush: partial advertisement happens once per download.
+    this._partialAdvertised = true;
+    try {
+      await this.publishAdvertisement();
+    } catch (error: unknown) {
+      logger.warn(
+        { key: this.key, registryId: this.registryId, error },
+        'Failed to advertise partial download',
+      );
+    }
+  }
+
+  /**
+   * Whether current progress satisfies the partial advertisement policy.
+   * @param availableLeaves - Number of contiguous leaves stored locally.
+   */
+  private canAdvertisePartial(availableLeaves: number): boolean {
+    const config = this.advertisementConfig;
+    if (!config.enabled || !config.partial) return false;
+    if (!this.leafCount || this.leafCount <= 0) return false;
+    if (availableLeaves <= 0 || availableLeaves >= this.leafCount) return false;
+
+    // The tree does not carry the exact byte size. Leaves are fixed-size except
+    // the last one, so leafCount * DEFAULT_CHUNK_SIZE is the full-size upper
+    // bound and availableLeaves * DEFAULT_CHUNK_SIZE estimates stored bytes.
+    const fullSizeEstimate = this.leafCount * DEFAULT_CHUNK_SIZE;
+    if (fullSizeEstimate < config.minFileSize) return false;
+
+    const downloadedBytes = availableLeaves * DEFAULT_CHUNK_SIZE;
+    if (downloadedBytes < config.minDownloadedBytes) return false;
+
+    const progress = availableLeaves / this.leafCount;
+    if (progress < config.minProgress) return false;
+
+    return true;
+  }
+
+  /** Advertise the local peer as a full provider after completion. */
+  private async advertiseOnComplete(): Promise<void> {
+    const config = this.advertisementConfig;
+    if (!config.enabled || !config.onComplete) return;
+
+    try {
+      await this.publishAdvertisement();
+    } catch (error: unknown) {
+      logger.warn(
+        { key: this.key, registryId: this.registryId, error },
+        'Failed to advertise completed download',
+      );
+    }
+  }
+
+  /** Sign, store locally and broadcast an ADD record for this file. */
+  private async publishAdvertisement(): Promise<void> {
+    const { publicKey, secretKey } = this.sessionManager.getCredentials();
+    if (!publicKey || !secretKey) return;
+    if (!this.topic || !this.spaceFilePath || !this.rootHash) return;
+
+    const timestamp = Math.max(
+      now(),
+      (this._lastAdvertisementTimestamp ?? 0) + 1,
+    );
+    const event = {
+      topic: this.topic,
+      path: this.spaceFilePath,
+      publicKey,
+      timestamp,
+      rootHash: this.rootHash,
+    };
+    const signature = await createSpaceFileRecordSignature({
+      ...event,
+      secretKey,
+    });
+    const record = { ...event, signature };
+
+    this._lastAdvertisementTimestamp = timestamp;
+    this.fileRecords.add(record);
+    this.fileEventBroadcaster.add(EVENTS.SpaceFileEventOptions.ADD, record);
+  }
+
+  /**
    * Get snapshot of progress of the download.
    *
    * @returns Current progress percentage and contribution breakdown.
@@ -767,5 +962,13 @@ export class SpaceDownloadTask {
     }
 
     this._onCompleteCallback = callback;
+  }
+
+  /**
+   * Registers a hook to clean up after the download finishes.
+   * @param callback - Runs once the download is complete and the task has stopped.
+   */
+  registerCleanupHook(callback: () => void) {
+    this._cleanupHook = callback;
   }
 }

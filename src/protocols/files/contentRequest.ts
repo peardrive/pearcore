@@ -8,6 +8,7 @@ import {
   queryFileRegistryRecords,
 } from '@/utils/files';
 import { validateSpaceFileContentRequestPayload } from '@/utils/protocol';
+import type { SpaceFileContentRequestPayload } from '@/utils/protocol/types/files.js';
 import { getSpaceByTopicHash } from '@/utils/space.js';
 import {
   canRead,
@@ -15,12 +16,6 @@ import {
   subscribed,
   validPayload,
 } from '@/protocols/shared/guards.js';
-
-type SpaceFileContentRequestPayload = {
-  spaceFilePath: string;
-  slice: [number, number];
-  key: string;
-};
 
 export class SpaceFileContentRequestHandler extends BaseProtocolHandler {
   override async handle(

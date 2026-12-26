@@ -17,7 +17,7 @@ import { createSpaceFileRecordSignature } from '@/utils/protocol';
 import type {
   SignedSpaceFileRecord,
   SpaceFileRecordPayload,
-} from '@/utils/protocol';
+} from '@/utils/protocol/types/files.js';
 import {
   deleteFileRecord,
   deleteFileRecords,

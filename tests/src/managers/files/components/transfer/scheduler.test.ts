@@ -47,6 +47,7 @@ describe('LeafDeliveryScheduler', () => {
     await localFileRegistry.init();
 
     const providerList = new ProviderList({
+      publicKey: core.publicKey,
       fileRecords: fileRecords,
       topic: space.topicHash,
       spaceFilePath: spaceFilePath,

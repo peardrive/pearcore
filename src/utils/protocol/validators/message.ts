@@ -13,7 +13,7 @@ import {
   type ProtocolRecord,
   type ValidationRule,
 } from '../helpers.js';
-import type { ProtocolMessageLike } from '../types.js';
+import type { ProtocolMessageLike } from '../types/base.js';
 
 const HEX_64_PATTERN = /^[0-9a-f]{64}$/;
 const HEX_32_PATTERN = /^[0-9a-f]{32}$/;
