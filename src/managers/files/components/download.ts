@@ -845,11 +845,12 @@ export class SpaceDownloadTask {
 
     if (!this.canAdvertisePartial(availableLeaves)) return;
 
+    // Mark before publishing so a failed attempt is not retried on every
+    // subsequent leaf flush: partial advertisement happens once per download.
     this._partialAdvertised = true;
     try {
       await this.publishAdvertisement();
     } catch (error: unknown) {
-      this._partialAdvertised = false;
       logger.warn(
         { key: this.key, registryId: this.registryId, error },
         'Failed to advertise partial download',

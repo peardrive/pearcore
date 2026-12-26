@@ -194,7 +194,7 @@ describe('SpaceDownloadTask', () => {
     );
   });
 
-  it('should advertise a large in-progress download after the partial threshold is crossed', async () => {
+  it('should advertise a large in-progress download once after crossing the partial threshold', async () => {
     const spaceFileManager = downloaderCore.managers.spaceFiles;
     const session = downloaderCore.managers.session;
     session.set('download.assignedChunkSize', 1);
@@ -234,10 +234,8 @@ describe('SpaceDownloadTask', () => {
       { timeout: 15000, interval: 50 },
     );
 
-    // one partial advertisement at 50% and one completion advertisement at 100%
-    expect(progressAtAdd.length).toBeGreaterThanOrEqual(2);
-    expect(progressAtAdd[0]).toBe(50);
-    expect(progressAtAdd[progressAtAdd.length - 1]).toBe(100);
+    // exactly one partial advertisement at 50% and one completion advertisement at 100%
+    expect(progressAtAdd).toEqual([50, 100]);
     addSpy.mockRestore();
   });
 
