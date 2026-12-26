@@ -10,12 +10,7 @@ import { validateProfileUpdateMessagePayload } from '@/utils/protocol';
 import { BaseProtocolHandler } from '@/protocols/base.js';
 import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
 import { validPayload, verified } from '@/protocols/shared/guards.js';
-import type { SignedProfile } from '@/utils/profile.js';
-
-type ProfileUpdatePayload = {
-  profile: SignedProfile;
-  topics: string[];
-};
+import type { ProfileUpdatePayload } from '@/utils/protocol/types/profile.js';
 
 export class ProfileProtocolHandler extends BaseProtocolHandler {
   override async handle(

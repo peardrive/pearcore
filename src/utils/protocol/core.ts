@@ -14,10 +14,12 @@ import { computeMessageId } from '@/utils/message.js';
 import type { ProtocolRecord } from './helpers.js';
 import type {
   BaseMessageInput,
-  DeliveredMessage,
   SignedProtocolMessage,
+} from './types/base.js';
+import type {
+  DeliveredMessage,
   StoredMessageLike,
-} from './types.js';
+} from './types/message.js';
 
 /**
  * Generates deterministic nonce from object payload

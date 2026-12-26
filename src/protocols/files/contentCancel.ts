@@ -2,11 +2,8 @@ import * as EVENTS from '@/constants/events.js';
 import { BaseProtocolHandler } from '@/protocols/base.js';
 import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
 import { validateSpaceFileContentCancelPayload } from '@/utils/protocol';
+import type { SpaceFileContentCancelPayload } from '@/utils/protocol/types/files.js';
 import { notRelayed, subscribed, validPayload } from '@/protocols/shared/guards.js';
-
-type SpaceFileContentCancelPayload = {
-  key: string;
-};
 
 export class SpaceFileContentCancelHandler extends BaseProtocolHandler {
   override async handle(

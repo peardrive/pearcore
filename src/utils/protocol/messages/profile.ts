@@ -1,9 +1,7 @@
 import * as EVENTS from '@/constants/events.js';
 import { createBaseMessage, generateNonceFromPayoad } from '../core.js';
-import type {
-  ProfileUpdateMessageInput,
-  SignedProtocolMessage,
-} from '../types.js';
+import type { SignedProtocolMessage } from '../types/base.js';
+import type { ProfileUpdateMessageInput } from '../types/profile.js';
 
 /**
  * Create a signed profile update message.

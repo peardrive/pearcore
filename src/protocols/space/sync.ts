@@ -12,11 +12,8 @@ import {
   upsertSpace,
   verifySpaceSignature,
 } from '@/utils/space.js';
-import type {
-  SignedSpace,
-  SpacePayload,
-  SpaceWithWhitelists,
-} from '@/utils/space.js';
+import type { SpacePayload, SpaceWithWhitelists } from '@/utils/space.js';
+import type { SpaceSyncPayload } from '@/utils/protocol/types/space.js';
 import {
   isTimestampEqual,
   isTimestampNewer,
@@ -93,7 +90,7 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
 
   override async handle(
     socket: ProtocolSocket,
-    message: ProtocolMessage<SignedSpace>,
+    message: ProtocolMessage<SpaceSyncPayload>,
     info: PeerInfo,
   ): Promise<void> {
     const ctx = this.context(socket, message, info);

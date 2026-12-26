@@ -2,7 +2,7 @@ import type { EventEmitter } from 'node:events';
 import * as EVENTS from '@/constants/events.js';
 import { getSpace, getSpaceToTopicMap } from '@/utils/space.js';
 import { createSpaceFileEventMessage } from '@/utils/protocol';
-import type { SignedSpaceFileRecord } from '@/utils/protocol';
+import type { SignedSpaceFileRecord } from '@/utils/protocol/types/files.js';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
 import type { FileRecordTuple } from '@/utils/files';
 import type { Database } from '@/types/database.js';

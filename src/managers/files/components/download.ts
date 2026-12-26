@@ -16,10 +16,9 @@ import {
 import { parseFilePath } from '@/utils/parsers.js';
 import { createChild } from '@/logger.js';
 import { hex, hash } from '@/utils/crypto';
-import {
-  createSpaceFileRecordSignature,
-  type SignedProtocolMessage,
-} from '@/utils/protocol';
+import { createSpaceFileRecordSignature } from '@/utils/protocol';
+import type { SpaceFileTreeResponseMessage } from '@/utils/protocol/types/files.js';
+import type { SpaceHashListMessage } from '@/utils/protocol/types/space.js';
 import type { MerkleTree } from '@/utils/merkletree.js';
 import type { Database } from '@/types/database.js';
 import {
@@ -36,7 +35,6 @@ import type { FilePipelineManager } from '@/managers/files/components/pipelines.
 import type { LocalFileWatcher } from '@/managers/files/components/watcher.js';
 import { ProviderList } from '@/managers/files/components/transfer/providers.js';
 import { SpaceTreePuller } from '@/managers/files/components/transfer/trees.js';
-import type { SpaceFileTreeResponseMessage } from '@/managers/files/components/transfer/trees.js';
 import { LeafDeliveryScheduler } from '@/managers/files/components/transfer/scheduler.js';
 import { SequentialWriter } from '@/managers/files/components/transfer/writer.js';
 import { ProgressTracker } from '@/managers/files/components/progress.js';
@@ -62,7 +60,7 @@ export interface SetDownloadTaskParams {
 
 /** Incoming `SpaceHashList` event context. */
 interface SpaceHashListEvent {
-  message: SignedProtocolMessage<string[]>;
+  message: SpaceHashListMessage;
   topics: string[];
 }
 

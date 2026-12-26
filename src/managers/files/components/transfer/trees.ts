@@ -1,5 +1,5 @@
 import { createSpaceFileTreeRequestMessage } from '@/utils/protocol';
-import type { SignedProtocolMessage } from '@/utils/protocol';
+import type { SpaceFileTreeResponseMessage } from '@/utils/protocol/types/files.js';
 import { verifyMerkleTree } from '@/utils/merkletree.js';
 import type { MerkleTree } from '@/utils/merkletree.js';
 import { createChild } from '@/logger.js';
@@ -10,17 +10,6 @@ import type { MessageManager } from '@/managers/message.js';
 import type { ConnectionManager } from '@/managers/connection.js';
 
 const logger: Logger = createChild('SpaceTreePuller');
-
-/** Payload of an incoming `SpaceFileTreeResponse` message. */
-export interface SpaceFileTreeResponsePayload {
-  tree: MerkleTree;
-  lastRequestableLeaf: number;
-  replyNonce: string;
-}
-
-/** A verified `SpaceFileTreeResponse` message. */
-export type SpaceFileTreeResponseMessage =
-  SignedProtocolMessage<SpaceFileTreeResponsePayload>;
 
 /** A failed tree-response verification. */
 export interface SpaceTreeVerificationFailure {

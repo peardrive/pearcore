@@ -1,15 +1,15 @@
 import * as EVENTS from '@/constants/events.js';
 import { signJSON, verifySignedJSON } from '@/utils/crypto';
 import { createBaseMessage } from '../core.js';
+import type { SignedProtocolMessage } from '../types/base.js';
 import type {
-  SignedProtocolMessage,
   SpaceFileContentCancelInput,
   SpaceFileContentRequestInput,
   SpaceFileEventMessageInput,
   SpaceFileRecordInput,
   SpaceFileTreeRequestInput,
   SpaceFileTreeResponseInput,
-} from '../types.js';
+} from '../types/files.js';
 
 /**
  * Creates a signed space file event list.

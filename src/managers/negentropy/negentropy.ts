@@ -24,8 +24,12 @@ import {
 } from '@/utils/protocol';
 import type {
   DeliveredMessage,
+  NegentropyContentCancelPayload,
+  NegentropyContentDeliveryPayload,
+  NegentropyContentRequestPayload,
   NegentropyRange,
-} from '@/utils/protocol';
+  NegentropySyncPayload,
+} from '@/utils/protocol/types/message.js';
 import {
   getSpace,
   getSpaceTopicHash,
@@ -44,30 +48,6 @@ import { MessageRequestScheduler } from '@/managers/negentropy/components/schedu
 import { MessageDeliveryTasks } from '@/managers/negentropy/components/delivery.js';
 
 const logger: Logger = createChild('NegentropySyncManager');
-
-/** Payload of a `NegentropySync` message. */
-export interface NegentropySyncPayload {
-  sessionId: string;
-  ranges: NegentropyRange[];
-}
-
-/** Payload of a `NegentropyContentRequest` message. */
-export interface NegentropyContentRequestPayload {
-  assignmentKey: string;
-  messageIds: string[];
-}
-
-/** Payload of a `NegentropyContentCancel` message. */
-export interface NegentropyContentCancelPayload {
-  assignmentKey: string;
-  messageIds?: string[] | null;
-}
-
-/** Payload of a `NegentropyContentDelivery` message. */
-export interface NegentropyContentDeliveryPayload {
-  assignmentKey: string;
-  content: DeliveredMessage;
-}
 
 /** One active reconciliation session between the local node and one peer. */
 export interface NegentropySession {

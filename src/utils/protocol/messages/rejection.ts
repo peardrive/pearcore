@@ -1,10 +1,10 @@
 import * as EVENTS from '@/constants/events.js';
 import { createBaseMessage } from '../core.js';
+import type { SignedProtocolMessage } from '../types/base.js';
 import type {
   RejectionForMessageInput,
   RejectionMessageInput,
-  SignedProtocolMessage,
-} from '../types.js';
+} from '../types/rejection.js';
 
 /**
  * Create a signed rejection message.

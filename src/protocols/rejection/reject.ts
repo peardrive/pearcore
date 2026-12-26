@@ -1,11 +1,7 @@
 import * as EVENTS from '@/constants/events.js';
 import { BaseProtocolHandler } from '@/protocols/base.js';
 import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
-
-type RejectionPayload = {
-  reason: string;
-  linkedMessageNonce: string;
-};
+import type { RejectionPayload } from '@/utils/protocol/types/rejection.js';
 
 export class RejectionProtocolHandler extends BaseProtocolHandler {
   override async handle(

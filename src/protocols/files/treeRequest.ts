@@ -12,6 +12,7 @@ import {
   createSpaceFileTreeResponseMessage,
   validateSpaceFileTreeRequestPayload,
 } from '@/utils/protocol';
+import type { SpaceFileTreeRequestPayload } from '@/utils/protocol/types/files.js';
 import { getSpaceByTopicHash } from '@/utils/space.js';
 import {
   canRead,
@@ -19,11 +20,6 @@ import {
   subscribed,
   validPayload,
 } from '@/protocols/shared/guards.js';
-
-type SpaceFileTreeRequestPayload = {
-  spaceFilePath: string;
-  rootHash: string;
-};
 
 export class SpaceFileTreeRequestHandler extends BaseProtocolHandler {
   override async handle(
