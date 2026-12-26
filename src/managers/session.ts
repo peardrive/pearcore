@@ -156,8 +156,8 @@ export const DEFAULT_DOWNLOAD_ADVERTISEMENT: DownloadAdvertisementSession = {
   partial: true,
   // only large files benefit enough from off-loading to justify the overhead
   minFileSize: 100 * 1024 * 1024, // 100MB
-  minDownloadedBytes: 0,
-  minProgress: 0,
+  minDownloadedBytes: 20 * 1024 * 1024, // 20MB
+  minProgress: 0.2, // 20%
 };
 
 export interface DownloadSession {
