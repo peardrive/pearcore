@@ -7,7 +7,7 @@ import {
 } from '@/utils/general.js';
 import { compareMessageBounds } from '@/utils/message.js';
 import type { MessageBound } from '@/utils/message.js';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import {
   isPlainObject,
   type ProtocolRecord,

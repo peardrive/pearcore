@@ -95,7 +95,7 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
   ): Promise<void> {
     const ctx = this.context(socket, message, info);
 
-    const { result, reason } = await this.enforce(ctx, [
+    const { status, reason } = await this.enforce(ctx, [
       // payload must describe a valid signed space.
       validPayload(validateSpaceSyncMessagePayload),
       // space signature must verify against the space key.
@@ -109,7 +109,7 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
       canRead(message.payload, 'author'),
     ]);
 
-    if (!result) {
+    if (status === 'rejected') {
       await this.reject(ctx, reason);
       return;
     }

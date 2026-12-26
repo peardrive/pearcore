@@ -22,7 +22,7 @@ export class SpaceMessageHandler extends BaseProtocolHandler {
       return;
     }
 
-    const { result, reason } = await this.enforce(ctx, [
+    const { status, reason } = await this.enforce(ctx, [
       // sender must be subscribed to the message topic.
       subscribed(this.socketManager),
       // sender must be allowed to read the space.
@@ -31,7 +31,7 @@ export class SpaceMessageHandler extends BaseProtocolHandler {
       canBroadcast(space, 'author'),
     ]);
 
-    if (!result) {
+    if (status === 'rejected') {
       await this.reject(ctx, reason);
       return;
     }

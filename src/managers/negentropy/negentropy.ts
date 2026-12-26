@@ -1,4 +1,3 @@
-import type { EventEmitter } from 'node:events';
 import type { Logger } from 'pino';
 import * as EVENTS from '@/constants/events.js';
 import * as MESSAGES from '@/constants/messages.js';
@@ -35,10 +34,19 @@ import {
   getSpaceTopicHash,
   getTopicToSpaceMap,
 } from '@/utils/space.js';
-import type { SpacePayload, SpaceWithWhitelists } from '@/utils/space.js';
+import type { SpaceWithWhitelists } from '@/utils/space.js';
 import type { Database } from '@/types/database.js';
-import type { PeerInfo, ProtocolMessage } from '@/protocols/base.js';
+import type { StatusResult } from '@/types/common.js';
+import type { ProtocolMessage } from '@/protocols/base.js';
 import type { MuxSocket } from '@/managers/multiplexer.js';
+import type {
+  DisconnectEvent,
+  Emitter,
+  NegentropyContentCancelRole,
+  NegentropyDeliveryStatus,
+  RejectEvent,
+  SpaceSyncEvent,
+} from '@/types/emitter.js';
 import type { MessageManager } from '@/managers/message.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { SocketManager } from '@/managers/sockets.js';
@@ -70,34 +78,16 @@ export interface CreateSessionParams {
   sessionId: string;
 }
 
-/** Context of a `SpaceSync` event. */
-interface SpaceSyncEventContext {
-  info: PeerInfo;
-  message: ProtocolMessage<SpacePayload>;
-  action: string;
-}
-
-/** Context of a `Disconnect` event. */
-interface DisconnectEventContext {
-  publicKey: string;
-}
-
-/** Context of a `Reject` event. */
-interface RejectEventContext {
-  fromPublicKey: string;
-  linkedMessageNonce?: string;
-}
-
 /** Outcome of a content cancellation, for either side. */
 export interface NegentropyCancelResult {
-  role: 'provider' | 'requester' | null;
+  role: NegentropyContentCancelRole;
   messageIds: string[];
 }
 
 /** Outcome of accepting a delivered message. */
-export interface NegentropyDeliveryResult {
+export interface NegentropyDeliveryResult
+  extends StatusResult<NegentropyDeliveryStatus> {
   messageId: string | null;
-  status: 'ignored' | 'refused' | 'forged' | 'stored' | 'duplicate';
 }
 
 /** Managers required by {@link NegentropySyncManager}. */
@@ -127,7 +117,7 @@ export interface NegentropySyncManagerDependencies {
  * Registered on the manager stack as `managers.sync`; protocol handlers only talk to this class.
  */
 export class NegentropySyncManager {
-  emitter: EventEmitter;
+  emitter: Emitter;
   sessionManager: NegentropySyncManagerDependencies['sessionManager'];
   socketManager: NegentropySyncManagerDependencies['socketManager'];
   messageManager: NegentropySyncManagerDependencies['messageManager'];
@@ -138,12 +128,12 @@ export class NegentropySyncManager {
   schedulers: Map<string, MessageRequestScheduler>;
   heartbeatTimer: ReturnType<typeof setInterval> | null;
   _heartbeatRunning: boolean;
-  _onSpaceSync: ((context: SpaceSyncEventContext) => void) | null;
-  _onDisconnect: ((context: DisconnectEventContext) => void) | null;
-  _onReject: ((context: RejectEventContext) => void) | null;
+  _onSpaceSync: ((context: SpaceSyncEvent) => void) | null;
+  _onDisconnect: ((context: DisconnectEvent) => void) | null;
+  _onReject: ((context: RejectEvent) => void) | null;
 
   constructor(
-    emitter: EventEmitter,
+    emitter: Emitter,
     managers: NegentropySyncManagerDependencies,
   ) {
     this.emitter = emitter;
@@ -187,11 +177,11 @@ export class NegentropySyncManager {
    * Starts listening to space and connection events.
    */
   async init() {
-    this._onSpaceSync = (context: SpaceSyncEventContext) =>
+    this._onSpaceSync = (context: SpaceSyncEvent) =>
       this.onSpaceSync(context).catch((error: unknown) => logger.warn(error));
-    this._onDisconnect = (context: DisconnectEventContext) =>
+    this._onDisconnect = (context: DisconnectEvent) =>
       this.onDisconnect(context);
-    this._onReject = (context: RejectEventContext) => this.onReject(context);
+    this._onReject = (context: RejectEvent) => this.onReject(context);
 
     this.emitter.on(EVENTS.SpaceSync, this._onSpaceSync);
     this.emitter.on(EVENTS.Disconnect, this._onDisconnect);
@@ -304,7 +294,7 @@ export class NegentropySyncManager {
    * @param context.message - The SpaceSync message (payload is the space).
    * @param context.action - SPACE_SYNC_STATES value.
    */
-  async onSpaceSync({ info, message, action }: SpaceSyncEventContext) {
+  async onSpaceSync({ info, message, action }: SpaceSyncEvent) {
     const peerPublicKey = hex(info.publicKey);
     const topic = getSpaceTopicHash(message.payload);
     const { publicKey } = this.credentials;
@@ -623,7 +613,7 @@ export class NegentropySyncManager {
    * reassigns its requests.
    * @param context - Disconnect context.
    */
-  onDisconnect({ publicKey }: DisconnectEventContext) {
+  onDisconnect({ publicKey }: DisconnectEvent) {
     for (const session of [...this.sessions.values()]) {
       if (session.peerPublicKey === publicKey) this.dropSession(session);
     }
@@ -640,7 +630,7 @@ export class NegentropySyncManager {
    * `Reject` event handler: a peer refused our last session message.
    * @param context - Rejection context.
    */
-  onReject({ fromPublicKey, linkedMessageNonce }: RejectEventContext) {
+  onReject({ fromPublicKey, linkedMessageNonce }: RejectEvent) {
     for (const session of [...this.sessions.values()]) {
       if (
         session.peerPublicKey === fromPublicKey &&

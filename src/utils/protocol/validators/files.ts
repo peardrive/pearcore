@@ -10,7 +10,7 @@ import {
 } from '@/utils/general.js';
 import { validateSpaceFilePath } from '@/utils/files';
 import { validateMerkleTree } from '@/utils/merkletree.js';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import type { ProtocolRecord, ValidationRule } from '../helpers.js';
 import type { ProtocolMessageLike } from '../types/base.js';
 

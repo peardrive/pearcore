@@ -5,6 +5,7 @@ import { createSpaceMessage, encryptPayload } from '@/utils/protocol';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
 import { encryptJSON, hex, randomNonce } from '@/utils/crypto';
 import { SpaceInstance } from '@/services/space.js';
+import type { RejectEvent } from '@/types/emitter.js';
 import {
   flushMessageRecords,
   queryMessageRecord,
@@ -19,7 +20,7 @@ export class MessageService {
 
     // links: message nonce -> callback function
     this.nonceStack = new Map();
-    this.emitter.on(EVENTS.Reject, (context: any) => {
+    this.emitter.on(EVENTS.Reject, (context: RejectEvent) => {
       const nonce = context.linkedMessageNonce;
       const fn = this.nonceStack.get(nonce);
 

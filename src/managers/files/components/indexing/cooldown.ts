@@ -1,4 +1,5 @@
 import type { FilesSession } from '@/managers/session.js';
+import type { StatusResult } from '@/types/common.js';
 
 /** Why a file entered the cooldown table. */
 export type CooldownReason = 'change' | 'retry' | 'cancelled';
@@ -14,10 +15,10 @@ export type CooldownReason = 'change' | 'retry' | 'cancelled';
 export type CooldownStatus = 'scheduled' | 'indexing' | 'idle' | 'deferred';
 
 /** Public, serialisable view of a cooldown entry. Never contains the timer. */
-export interface CooldownState {
+export interface CooldownState
+  extends StatusResult<CooldownStatus, CooldownReason> {
   filePath: string;
   reason: CooldownReason;
-  status: CooldownStatus;
   /** Consecutive scheduling decisions in the current change window. */
   attempts: number;
   /** Delay applied to the next attempt, in milliseconds. */

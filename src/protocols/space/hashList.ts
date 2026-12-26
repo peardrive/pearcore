@@ -19,14 +19,14 @@ export class SpaceHashListHandler extends BaseProtocolHandler {
   ): Promise<void> {
     const ctx = this.context(socket, message, info);
 
-    const { result, reason } = await this.enforce(ctx, [
+    const { status, reason } = await this.enforce(ctx, [
       // payload must be a valid list of topic hashes.
       validPayload(validateSpaceHashListPayload),
       // author must be the connected peer, not a relay.
       notRelayed,
     ]);
 
-    if (!result) {
+    if (status === 'rejected') {
       await this.reject(ctx, reason);
       return;
     }

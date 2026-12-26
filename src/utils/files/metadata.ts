@@ -3,7 +3,7 @@ import path from 'path';
 import type { Stats } from 'node:fs';
 import type fs from 'fs/promises';
 import { canonicalStringify, hash, hex } from '@/utils/crypto';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import { closeFile, readFile } from '@/utils/system.js';
 import { isDefined, isString } from '@/utils/general.js';
 import { accountDriveDir } from '@/utils/accounts.js';

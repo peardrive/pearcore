@@ -1,5 +1,8 @@
-import type { EventEmitter } from 'node:events';
 import * as EVENTS from '@/constants/events.js';
+import type {
+  ConnectionHandshakeResult,
+  Emitter,
+} from '@/types/emitter.js';
 import { createChild } from '@/logger.js';
 import { hexToUint8 } from '@/utils/crypto';
 import type { SocketManager } from '@/managers/sockets.js';
@@ -10,7 +13,6 @@ import type {
 import type { MessageManager } from '@/managers/message.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { Database } from '@/types/database.js';
-import type { ProfileRecord } from '@/utils/profile.js';
 import {
   hyperswarmPeerNetworkFactory,
 } from '@/utils/network.js';
@@ -19,7 +21,7 @@ import type {
   PeerNetworkFactory,
   PeerSocket,
   PeerTopicSubscription,
-} from '@/types/peer-network.js';
+} from '@/types/network.js';
 import {
   createProfileUpdateMessage,
   createSpaceHashListMessage,
@@ -43,10 +45,7 @@ export interface ConnectionManagerDependencies {
   peerNetworkFactory?: PeerNetworkFactory;
 }
 
-export interface ConnectionHandshakeResult {
-  topics: string[];
-  profile: ProfileRecord | null;
-}
+export type { ConnectionHandshakeResult };
 
 export class ConnectionManager {
   socketManager: SocketManager;
@@ -56,12 +55,9 @@ export class ConnectionManager {
   peerNetworkFactory: PeerNetworkFactory;
   peerNetwork: PeerNetwork | null;
   subscriptions: Map<string, PeerTopicSubscription>;
-  emitter: EventEmitter;
+  emitter: Emitter;
 
-  constructor(
-    emitter: EventEmitter,
-    managers: ConnectionManagerDependencies,
-  ) {
+  constructor(emitter: Emitter, managers: ConnectionManagerDependencies) {
     this.socketManager = managers.socketManager;
     this.messageManager = managers.messageManager;
     this.sessionManager = managers.sessionManager;

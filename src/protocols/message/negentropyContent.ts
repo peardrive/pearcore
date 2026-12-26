@@ -3,7 +3,7 @@ import { BaseProtocolHandler } from '@/protocols/base.js';
 import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
 import { getSpaceByTopicHash } from '@/utils/space.js';
 import type { SpaceWithWhitelists } from '@/utils/space.js';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import type { ProtocolContext } from '@/protocols/shared/context.js';
 import {
   canRead,
@@ -57,7 +57,7 @@ export abstract class NegentropyContentBaseHandler extends BaseProtocolHandler {
       return;
     }
 
-    const { result, reason } = await this.enforce(ctx, [
+    const { status, reason } = await this.enforce(ctx, [
       // author must be the connected peer, not a relay.
       notRelayed,
       // sender must be subscribed to the message topic.
@@ -68,7 +68,7 @@ export abstract class NegentropyContentBaseHandler extends BaseProtocolHandler {
       canRead(space, 'sender'),
     ]);
 
-    if (!result) {
+    if (status === 'rejected') {
       await this.reject(ctx, reason);
       return;
     }

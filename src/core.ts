@@ -7,7 +7,8 @@ import { SpaceDriveService } from '@/services/drive/drive.js';
 
 import { DEFAULT_ACCOUNT_DIR } from '@/constants/global.js';
 import { initializeManagers } from '@/managers/initialization.js';
-import type { PeerNetworkFactory } from '@/types/peer-network.js';
+import type { PeerNetworkFactory } from '@/types/network.js';
+import type { Emitter, EmitterEvents } from '@/types/emitter.js';
 
 export interface CreateCoreOptions {
   rootPath?: string;
@@ -24,7 +25,7 @@ export interface CreateCoreOptions {
 }
 
 export interface CoreServices {
-  emitter: EventEmitter;
+  emitter: Emitter;
   managers: ReturnType<typeof initializeManagers>;
   space: SpaceService;
   drives: SpaceDriveService;
@@ -53,7 +54,7 @@ export async function createCore({
   user = null,
   peerNetworkFactory = undefined,
 }: CreateCoreOptions = {}): Promise<CoreServices> {
-  const emitter = new EventEmitter();
+  const emitter = new EventEmitter<EmitterEvents>();
   const managers = initializeManagers(emitter, { peerNetworkFactory });
   const space = new SpaceService(emitter, { managers });
   const drives = new SpaceDriveService(emitter, { managers });
