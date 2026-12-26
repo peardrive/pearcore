@@ -468,7 +468,7 @@ describe('Partial download provider', () => {
   let factory: MockCoreFactory;
   let source: any;
   let partial: any;
-  let leecher: any;
+  let remotePeer: any;
   let space: any;
   let temporaryDirectory: string;
   let sourceFilePath: string;
@@ -480,9 +480,9 @@ describe('Partial download provider', () => {
 
     source = await factory.createCore('source');
     partial = await factory.createCore('partial');
-    leecher = await factory.createCore('leecher');
+    remotePeer = await factory.createCore('remote-peer');
 
-    // source and partial are connected; leecher joins later.
+    // source and partial are connected; remote peer joins later.
     space = await source.space.create({ spaceName: 'partial-space' });
     await new Promise<void>((resolve) => {
       partial.emitter.once(EVENTS.SpaceSync, () => resolve());
@@ -521,15 +521,15 @@ describe('Partial download provider', () => {
       { timeout: 5000, interval: 50 },
     );
 
-    for (const core of [partial, leecher]) {
+    for (const core of [partial, remotePeer]) {
       core.managers.session.set('files.broadcastThrottleTime', 0);
       core.managers.session.set('download.heartbeatInterval', 100);
       core.managers.session.set('download.requestTimeout', 1000);
       core.managers.session.set('download.assignedChunkSize', 1);
     }
 
-    // Leecher should only use partial providers, never advertise itself.
-    leecher.managers.session.set('download.advertisement', {
+    // Remote peer should only use partial providers, never advertise itself.
+    remotePeer.managers.session.set('download.advertisement', {
       enabled: false,
       onComplete: false,
       partial: false,
@@ -555,21 +555,21 @@ describe('Partial download provider', () => {
     await cleanup(temporaryDirectory);
   });
 
-  const joinLeecherWithoutSource = async () => {
-    // Join the leecher before the partial advertisement, then detach it from
+  const joinRemotePeerWithoutSource = async () => {
+    // Join the remote peer before the partial advertisement, then detach it from
     // the original full provider so the partial peer is its only source.
     await new Promise<void>((resolve) => {
-      leecher.emitter.once(EVENTS.SpaceSync, () => resolve());
-      leecher.space.join(space.sharelink);
+      remotePeer.emitter.once(EVENTS.SpaceSync, () => resolve());
+      remotePeer.space.join(space.sharelink);
     });
     await factory.settle();
 
-    leecher.managers.spaceFiles.removeFileRecord({
+    remotePeer.managers.spaceFiles.removeFileRecord({
       topic: space.topicHash,
       path: SPACE_FILE_PATH,
       publicKey: source.publicKey,
     });
-    factory.disconnect(source, leecher);
+    factory.disconnect(source, remotePeer);
     await factory.settle();
   };
 
@@ -577,7 +577,7 @@ describe('Partial download provider', () => {
     'should advertise partial progress and let a peer connected only to it fetch available chunks',
     { timeout: 30000 },
     async () => {
-      await joinLeecherWithoutSource();
+      await joinRemotePeerWithoutSource();
 
       const spaceFileManager = partial.managers.spaceFiles;
       const partialDestination = path.join(
@@ -645,11 +645,11 @@ describe('Partial download provider', () => {
         ],
       ).toBeDefined();
 
-      // The partial advertisement reached the connected leecher.
+      // The partial advertisement reached the connected remote peer.
       await vi.waitFor(
         () => {
           expect(
-            leecher.managers.spaceFiles.getFileRecords(space.topicHash)[
+            remotePeer.managers.spaceFiles.getFileRecords(space.topicHash)[
               SPACE_FILE_PATH
             ]?.[rootHash]?.peers[partial.publicKey],
           ).toBeDefined();
@@ -657,33 +657,33 @@ describe('Partial download provider', () => {
         { timeout: 5000, interval: 50 },
       );
 
-      const leecherDestination = path.join(
+      const remotePeerDestination = path.join(
         temporaryDirectory,
-        'leecher-download.bin',
+        'remote-peer-download.bin',
       );
-      const leecherKey = await leecher.managers.spaceFiles.download(
+      const remotePeerKey = await remotePeer.managers.spaceFiles.download(
         space,
         SPACE_FILE_PATH,
         rootHash,
-        leecherDestination,
+        remotePeerDestination,
       );
-      const leecherTask =
-        leecher.managers.spaceFiles.downloadTasks.get(leecherKey);
+      const remotePeerTask =
+        remotePeer.managers.spaceFiles.downloadTasks.get(remotePeerKey);
 
-      // The leecher can fetch the two leaves available on the paused partial
+      // The remotePeer can fetch the two leaves available on the paused partial
       // provider and then waits for more availability.
       await vi.waitFor(
         () => {
-          expect(leecherTask.getProgress().percent).toBe(50);
+          expect(remotePeerTask.getProgress().percent).toBe(50);
         },
         { timeout: 10000, interval: 50 },
       );
-      expect(leecherTask.downloadComplete).toBe(false);
-      expect(leecherTask.getProgress().contributions).toEqual([
+      expect(remotePeerTask.downloadComplete).toBe(false);
+      expect(remotePeerTask.getProgress().contributions).toEqual([
         { source: partial.publicKey, percent: 50 },
       ]);
 
-      // Resume the intermediate download. As it progresses, the leecher
+      // Resume the intermediate download. As it progresses, the remote peer
       // observes the growing availability from the same partial provider and
       // finishes the transfer without ever talking to the source.
       await partialTask.resume();
@@ -691,27 +691,27 @@ describe('Partial download provider', () => {
       await vi.waitFor(
         () => {
           expect(partialTask.downloadComplete).toBe(true);
-          expect(leecherTask.downloadComplete).toBe(true);
+          expect(remotePeerTask.downloadComplete).toBe(true);
         },
         { timeout: 15000, interval: 50 },
       );
 
-      expect(leecherTask.getProgress().percent).toBe(100);
+      expect(remotePeerTask.getProgress().percent).toBe(100);
       expect(
-        leecherTask
+        remotePeerTask
           .getProgress()
           .contributions.every(
             (entry: any) => entry.source === partial.publicKey,
           ),
       ).toBe(true);
 
-      const leecherSize = await getFileSize(leecherDestination);
-      const leecherTree = await generateMerkleTree({
-        stream: createFileStream(leecherDestination),
-        size: leecherSize,
+      const remotePeerSize = await getFileSize(remotePeerDestination);
+      const remotePeerTree = await generateMerkleTree({
+        stream: createFileStream(remotePeerDestination),
+        size: remotePeerSize,
         chunkSize: DEFAULT_CHUNK_SIZE,
       });
-      expect(leecherTree.rootHash).toBe(rootHash);
+      expect(remotePeerTree.rootHash).toBe(rootHash);
     },
   );
 
@@ -719,7 +719,7 @@ describe('Partial download provider', () => {
     'should complete both downloads as a partial provider exposes newly written leaves',
     { timeout: 30000 },
     async () => {
-      await joinLeecherWithoutSource();
+      await joinRemotePeerWithoutSource();
 
       const partialManager = partial.managers.spaceFiles;
       const partialDestination = path.join(
@@ -769,37 +769,37 @@ describe('Partial download provider', () => {
       expect(partialTask.getProgress().percent).toBe(50);
       expect(partialTask.downloadComplete).toBe(false);
 
-      // Wait for the partial advertisement to reach the leecher.
-      const leecherRecords = leecher.managers.spaceFiles.fileRecords;
+      // Wait for the partial advertisement to reach the remote peer.
+      const remotePeerRecords = remotePeer.managers.spaceFiles.fileRecords;
       await vi.waitFor(
         () => {
           expect(
-            leecherRecords.get(space.topicHash)[SPACE_FILE_PATH]?.[rootHash]
+            remotePeerRecords.get(space.topicHash)[SPACE_FILE_PATH]?.[rootHash]
               ?.peers[partial.publicKey],
           ).toBeDefined();
         },
         { timeout: 5000, interval: 50 },
       );
 
-      const leecherManager = leecher.managers.spaceFiles;
-      const leecherDestination = path.join(
+      const remotePeerManager = remotePeer.managers.spaceFiles;
+      const remotePeerDestination = path.join(
         temporaryDirectory,
-        'leecher-from-partial.bin',
+        'remote-peer-from-partial.bin',
       );
-      const leecherTask = leecherManager.createDownloadTask();
-      const leecherKey = leecherManager.generateDownloadKey();
-      leecherManager.downloadTasks.set(leecherKey, leecherTask);
-      leecherTask.setKey(leecherKey);
-      await leecherTask.setTask({
+      const remotePeerTask = remotePeerManager.createDownloadTask();
+      const remotePeerKey = remotePeerManager.generateDownloadKey();
+      remotePeerManager.downloadTasks.set(remotePeerKey, remotePeerTask);
+      remotePeerTask.setKey(remotePeerKey);
+      await remotePeerTask.setTask({
         space,
         spaceFilePath: SPACE_FILE_PATH,
         rootHash,
-        finalDestination: leecherDestination,
+        finalDestination: remotePeerDestination,
       });
 
-      // Track how the leecher's view of the partial provider's
+      // Track how the remote peer's view of the partial provider's
       // lastRequestableLeaf and its leaf assignments advance.
-      const providerList = leecherTask.providerList!;
+      const providerList = remotePeerTask.providerList!;
       const advertisedLeaves: number[] = [];
       const originalSetAdvertisedLeaf =
         providerList.setAdvertisedLeaf.bind(providerList);
@@ -812,7 +812,7 @@ describe('Partial download provider', () => {
         },
       );
 
-      const scheduler = leecherTask.scheduler!;
+      const scheduler = remotePeerTask.scheduler!;
       const assignedRanges: Array<[string, number, number]> = [];
       const originalAssignRange = scheduler.assignRange.bind(scheduler);
       vi.spyOn(scheduler, 'assignRange').mockImplementation(
@@ -822,16 +822,16 @@ describe('Partial download provider', () => {
         },
       );
 
-      await leecherTask.start();
+      await remotePeerTask.start();
 
-      // The leecher fetches the two available leaves and then waits.
+      // The remotePeer fetches the two available leaves and then waits.
       await vi.waitFor(
         () => {
-          expect(leecherTask.getProgress().percent).toBe(50);
+          expect(remotePeerTask.getProgress().percent).toBe(50);
         },
         { timeout: 10000, interval: 50 },
       );
-      expect(leecherTask.downloadComplete).toBe(false);
+      expect(remotePeerTask.downloadComplete).toBe(false);
       expect(providerList.get(partial.publicKey)?.lastRequestableLeaf).toBe(1);
       expect(advertisedLeaves).toContain(1);
       expect(assignedRanges).toEqual([
@@ -840,7 +840,7 @@ describe('Partial download provider', () => {
       ]);
 
       // Pause the source download right after it writes the third leaf
-      // (75%), so the leecher can observe the intermediate availability while
+      // (75%), so the remote peer can observe the intermediate availability while
       // the first download is still in progress.
       const writer = partialTask.writer!;
       const originalFlush = writer.flush.bind(writer);
@@ -880,19 +880,19 @@ describe('Partial download provider', () => {
       );
       expect(partialDownload?.lastPushedLeaf).toBe(2);
 
-      // The leecher sees leaf 2 become requestable and fetches it while the
+      // The remotePeer sees leaf 2 become requestable and fetches it while the
       // first download is still paused at 75%.
       await vi.waitFor(
         () => {
           expect(
             providerList.get(partial.publicKey)?.lastRequestableLeaf,
           ).toBe(2);
-          expect(leecherTask.getProgress().percent).toBe(75);
+          expect(remotePeerTask.getProgress().percent).toBe(75);
         },
         { timeout: 5000, interval: 50 },
       );
       expect(partialTask.downloadComplete).toBe(false);
-      expect(leecherTask.downloadComplete).toBe(false);
+      expect(remotePeerTask.downloadComplete).toBe(false);
       expect(advertisedLeaves).toContain(2);
       expect(assignedRanges).toEqual([
         [partial.publicKey, 0, 0],
@@ -900,14 +900,14 @@ describe('Partial download provider', () => {
         [partial.publicKey, 2, 2],
       ]);
 
-      // Resume the first download to completion; the leecher fetches the last
+      // Resume the first download to completion; the remote peer fetches the last
       // leaf and both downloads finish.
       await partialTask.resume();
 
       await vi.waitFor(
         () => {
           expect(partialTask.downloadComplete).toBe(true);
-          expect(leecherTask.downloadComplete).toBe(true);
+          expect(remotePeerTask.downloadComplete).toBe(true);
         },
         { timeout: 15000, interval: 50 },
       );
@@ -920,12 +920,12 @@ describe('Partial download provider', () => {
         [partial.publicKey, 2, 2],
         [partial.publicKey, 3, 3],
       ]);
-      expect(leecherTask.getProgress().percent).toBe(100);
-      expect(leecherTask.getProgress().contributions).toEqual([
+      expect(remotePeerTask.getProgress().percent).toBe(100);
+      expect(remotePeerTask.getProgress().contributions).toEqual([
         { source: partial.publicKey, percent: 100 },
       ]);
 
-      for (const destination of [partialDestination, leecherDestination]) {
+      for (const destination of [partialDestination, remotePeerDestination]) {
         const size = await getFileSize(destination);
         const handler = createFileStream(destination);
         const downloadedTree = await generateMerkleTree({
