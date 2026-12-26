@@ -112,7 +112,7 @@ export class SpaceDownloadTask {
   _started: boolean;
   _pausePromise: Promise<void> | null;
   _onCompleteCallback: (() => void) | null;
-  _onFinishedCallback: (() => void) | null;
+  _cleanupHook: (() => void) | null;
   _partialAdvertised: boolean;
   _lastAdvertisementTimestamp: number | null;
 
@@ -164,7 +164,7 @@ export class SpaceDownloadTask {
     this._started = false;
     this._pausePromise = null;
     this._onCompleteCallback = null;
-    this._onFinishedCallback = null;
+    this._cleanupHook = null;
     this._partialAdvertised = false;
     this._lastAdvertisementTimestamp = null;
 
@@ -733,7 +733,7 @@ export class SpaceDownloadTask {
     this.downloadComplete = true;
 
     try {
-      this._onFinishedCallback?.();
+      this._cleanupHook?.();
     } catch (error) {} // fire and forget
 
     try {
@@ -964,10 +964,10 @@ export class SpaceDownloadTask {
   }
 
   /**
-   * Attach callback invoked once the task has finished and been stopped.
-   * @param callback - Called after completion cleanup.
+   * Registers a hook to clean up after the download finishes.
+   * @param callback - Runs once the download is complete and the task has stopped.
    */
-  onFinished(callback: () => void) {
-    this._onFinishedCallback = callback;
+  registerCleanupHook(callback: () => void) {
+    this._cleanupHook = callback;
   }
 }

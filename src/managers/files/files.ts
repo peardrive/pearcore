@@ -206,7 +206,7 @@ export class SpaceFileManager {
       pipelines: this.pipelines,
     });
 
-    task.onFinished(() => {
+    task.registerCleanupHook(() => {
       const key = task.getKey();
       if (key && this.downloadTasks.get(key) === task) {
         this.downloadTasks.delete(key);
