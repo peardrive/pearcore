@@ -1,7 +1,7 @@
 import * as EVENTS from '@/constants/events.js';
 import type { ProtocolMessage } from '@/protocols/base.js';
 import type { SpaceWithWhitelists } from '@/utils/space.js';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import { validateNegentropyContentDeliveryPayload } from '@/utils/protocol';
 import type { ProtocolContext } from '@/protocols/shared/context.js';
 import { NegentropyContentBaseHandler } from '@/protocols/message/negentropyContent.js';

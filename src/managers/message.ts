@@ -27,6 +27,7 @@ import type { SignedProtocolMessage } from '@/utils/protocol/types/base.js';
 import { pushMessageToHistory } from '@/utils/message.js';
 import type { Database } from '@/types/database.js';
 import type { Emitter } from '@/types/emitter.js';
+import type { StatusResult } from '@/types/common.js';
 
 const logger: Logger = createChild('MessageManager');
 
@@ -52,11 +53,10 @@ export interface MessageManagerDependencies {
 }
 
 /** Result of broadcasting one message to many sockets. */
-export interface BroadcastResult {
+export interface BroadcastResult
+  extends StatusResult<PromiseSettledResult<void>['status'], unknown> {
   publicKey: string;
   topics: string[];
-  status: PromiseSettledResult<void>['status'];
-  reason?: unknown;
 }
 
 export class MessageManager {

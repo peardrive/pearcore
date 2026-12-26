@@ -4,7 +4,7 @@ import {
   publicKeyIsAllowedToRead,
 } from '@/utils/policy.js';
 import type { SpacePolicy } from '@/utils/policy.js';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import { hex } from '@/utils/crypto';
 import type { SocketManager } from '@/managers/sockets.js';
 import type { ProtocolContext } from '@/protocols/shared/context.js';

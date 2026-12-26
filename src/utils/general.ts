@@ -1,5 +1,5 @@
 import path from 'path';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 
 // General helper functions
 

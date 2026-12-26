@@ -3,7 +3,7 @@ import { BaseProtocolHandler } from '@/protocols/base.js';
 import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
 import { getSpaceByTopicHash } from '@/utils/space.js';
 import type { SpaceWithWhitelists } from '@/utils/space.js';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import type { ProtocolContext } from '@/protocols/shared/context.js';
 import {
   canRead,

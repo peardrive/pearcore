@@ -2,6 +2,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { isNumber } from '@/utils/general.js';
 import { updateDownloadRecord } from '@/utils/files';
 import type { Database } from '@/types/database.js';
+import type { StatusResult } from '@/types/common.js';
 
 /** Construction input for {@link SequentialWriter}. */
 export interface SequentialWriterOptions {
@@ -21,9 +22,9 @@ export interface SequentialWriterOpenOptions {
 
 /** Outcome of flushing the staged leaf buffer. */
 export type SequentialWriterFlushResult =
-  | { status: 'complete' }
-  | { status: 'progress' }
-  | { status: 'idle' };
+  | StatusResult<'complete'>
+  | StatusResult<'progress'>
+  | StatusResult<'idle'>;
 
 export class SequentialWriter {
   private db: Database;

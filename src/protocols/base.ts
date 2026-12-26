@@ -13,6 +13,7 @@ import type { SpaceFileManager } from '@/managers/files/files.js';
 import type { MessageManager } from '@/managers/message.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { Database } from '@/types/database.js';
+import type { EnforcementResult } from '@/types/common.js';
 import type { SignedProtocolMessage } from '@/utils/protocol';
 import type { SpacePolicy } from '@/utils/policy.js';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
@@ -54,14 +55,8 @@ export interface ProtocolManagers {
   sync?: NegentropySyncManager;
 }
 
-/**
- * Outcome of running a stack of guards.
- *
- * A rejection always carries the reason that must be sent to the peer, so a
- * handler can never reject a message without one.
- */
-export type EnforcementResult =
-  { result: true; reason?: undefined } | { result: false; reason: string };
+/** Outcome of running a stack of guards. */
+export type { EnforcementResult };
 
 /**
  * Common base for protocol handlers.

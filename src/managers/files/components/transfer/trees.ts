@@ -2,6 +2,7 @@ import { createSpaceFileTreeRequestMessage } from '@/utils/protocol';
 import type { SpaceFileTreeResponseMessage } from '@/utils/protocol/types/files.js';
 import { verifyMerkleTree } from '@/utils/merkletree.js';
 import type { MerkleTree } from '@/utils/merkletree.js';
+import type { OperationResult } from '@/types/common.js';
 import { createChild } from '@/logger.js';
 import type { Logger } from 'pino';
 import type { SessionManager } from '@/managers/session.js';
@@ -12,15 +13,10 @@ import type { ConnectionManager } from '@/managers/connection.js';
 const logger: Logger = createChild('SpaceTreePuller');
 
 /** A failed tree-response verification. */
-export interface SpaceTreeVerificationFailure {
-  succeed: false;
-  reason: string;
-}
+export type SpaceTreeVerificationFailure = OperationResult<false>;
 
 /** A successful tree-response verification. */
-export interface SpaceTreeVerificationSuccess {
-  succeed: true;
-  reason: string;
+export interface SpaceTreeVerificationSuccess extends OperationResult<true> {
   publicKey: string;
   tree: MerkleTree;
   lastRequestableLeaf: number;

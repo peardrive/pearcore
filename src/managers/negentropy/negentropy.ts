@@ -36,6 +36,7 @@ import {
 } from '@/utils/space.js';
 import type { SpaceWithWhitelists } from '@/utils/space.js';
 import type { Database } from '@/types/database.js';
+import type { StatusResult } from '@/types/common.js';
 import type { ProtocolMessage } from '@/protocols/base.js';
 import type { MuxSocket } from '@/managers/multiplexer.js';
 import type {
@@ -84,9 +85,9 @@ export interface NegentropyCancelResult {
 }
 
 /** Outcome of accepting a delivered message. */
-export interface NegentropyDeliveryResult {
+export interface NegentropyDeliveryResult
+  extends StatusResult<NegentropyDeliveryStatus> {
   messageId: string | null;
-  status: NegentropyDeliveryStatus;
 }
 
 /** Managers required by {@link NegentropySyncManager}. */

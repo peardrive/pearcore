@@ -12,21 +12,21 @@ import {
   getLeafCount,
 } from '@/utils/merkletree.js';
 import type { MerkleTree } from '@/utils/merkletree.js';
+import type { StatusResult } from '@/types/common.js';
 
 /** Result of indexing one local file. */
 export type IndexTaskResult =
-  | { status: 'missing' }
-  | { status: 'unchanged'; metaHash: string; size: number }
-  | {
-      status: 'indexed';
+  | StatusResult<'missing'>
+  | (StatusResult<'unchanged'> & { metaHash: string; size: number })
+  | (StatusResult<'indexed'> & {
       metaHash: string;
       size: number;
       leafCount: number;
       tree: MerkleTree;
-    }
+    })
   /** A watcher event arrived for the file while it was being read. */
-  | { status: 'cancelled' }
-  | { status: 'retry'; reason: string };
+  | StatusResult<'cancelled'>
+  | Required<StatusResult<'retry', string>>;
 
 /** Options accepted by {@link indexLocalFile}. */
 export interface IndexLocalFileParams {
