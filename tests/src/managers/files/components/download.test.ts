@@ -529,25 +529,29 @@ describe('Partial download provider', () => {
     await cleanup(temporaryDirectory);
   });
 
+  const joinLeecherWithoutSource = async () => {
+    // Join the leecher before the partial advertisement, then detach it from
+    // the original full provider so the partial peer is its only source.
+    await new Promise<void>((resolve) => {
+      leecher.emitter.once(EVENTS.SpaceSync, () => resolve());
+      leecher.space.join(space.sharelink);
+    });
+    await factory.settle();
+
+    leecher.managers.spaceFiles.removeFileRecord({
+      topic: space.topicHash,
+      path: SPACE_FILE_PATH,
+      publicKey: source.publicKey,
+    });
+    factory.disconnect(source, leecher);
+    await factory.settle();
+  };
+
   it(
     'should advertise partial progress and let a peer connected only to it fetch available chunks',
     { timeout: 30000 },
     async () => {
-      // Join the leecher before the partial advertisement, then detach it from
-      // the original full provider so the partial peer is its only source.
-      await new Promise<void>((resolve) => {
-        leecher.emitter.once(EVENTS.SpaceSync, () => resolve());
-        leecher.space.join(space.sharelink);
-      });
-      await factory.settle();
-
-      leecher.managers.spaceFiles.removeFileRecord({
-        topic: space.topicHash,
-        path: SPACE_FILE_PATH,
-        publicKey: source.publicKey,
-      });
-      factory.disconnect(source, leecher);
-      await factory.settle();
+      await joinLeecherWithoutSource();
 
       const spaceFileManager = partial.managers.spaceFiles;
       const partialDestination = path.join(
@@ -682,6 +686,230 @@ describe('Partial download provider', () => {
         chunkSize: DEFAULT_CHUNK_SIZE,
       });
       expect(leecherTree.rootHash).toBe(rootHash);
+    },
+  );
+
+  it(
+    'should complete both downloads as a partial provider exposes newly written leaves',
+    { timeout: 30000 },
+    async () => {
+      await joinLeecherWithoutSource();
+
+      const partialManager = partial.managers.spaceFiles;
+      const partialDestination = path.join(
+        temporaryDirectory,
+        'partial-source-download.bin',
+      );
+      const partialTask = partialManager.createDownloadTask();
+      const partialKey = partialManager.generateDownloadKey();
+      partialManager.downloadTasks.set(partialKey, partialTask);
+      partialTask.setKey(partialKey);
+      await partialTask.setTask({
+        space,
+        spaceFilePath: SPACE_FILE_PATH,
+        rootHash,
+        finalDestination: partialDestination,
+      });
+
+      // The first download fetches from the full source. Pause it when it
+      // publishes its partial advertisement at 50%.
+      const fileRecords = partialManager.fileRecords;
+      const originalAdd = fileRecords.add.bind(fileRecords);
+      let pausedAtHalf: Promise<void> | null = null;
+      const addSpy = vi
+        .spyOn(fileRecords, 'add')
+        .mockImplementation((record: any) => {
+          if (
+            !pausedAtHalf &&
+            record.publicKey === partial.publicKey &&
+            record.rootHash === rootHash
+          ) {
+            pausedAtHalf = partialTask.pause();
+          }
+          return originalAdd(record);
+        });
+
+      await partialTask.start();
+
+      await vi.waitFor(
+        () => {
+          expect(pausedAtHalf).not.toBeNull();
+        },
+        { timeout: 10000, interval: 20 },
+      );
+      await pausedAtHalf;
+      addSpy.mockRestore();
+
+      expect(partialTask.getProgress().percent).toBe(50);
+      expect(partialTask.downloadComplete).toBe(false);
+
+      // Wait for the partial advertisement to reach the leecher.
+      const leecherRecords = leecher.managers.spaceFiles.fileRecords;
+      await vi.waitFor(
+        () => {
+          expect(
+            leecherRecords.get(space.topicHash)[SPACE_FILE_PATH]?.[rootHash]
+              ?.peers[partial.publicKey],
+          ).toBeDefined();
+        },
+        { timeout: 5000, interval: 50 },
+      );
+
+      const leecherManager = leecher.managers.spaceFiles;
+      const leecherDestination = path.join(
+        temporaryDirectory,
+        'leecher-from-partial.bin',
+      );
+      const leecherTask = leecherManager.createDownloadTask();
+      const leecherKey = leecherManager.generateDownloadKey();
+      leecherManager.downloadTasks.set(leecherKey, leecherTask);
+      leecherTask.setKey(leecherKey);
+      await leecherTask.setTask({
+        space,
+        spaceFilePath: SPACE_FILE_PATH,
+        rootHash,
+        finalDestination: leecherDestination,
+      });
+
+      // Track how the leecher's view of the partial provider's
+      // lastRequestableLeaf and its leaf assignments advance.
+      const providerList = leecherTask.providerList!;
+      const advertisedLeaves: number[] = [];
+      const originalSetAdvertisedLeaf =
+        providerList.setAdvertisedLeaf.bind(providerList);
+      vi.spyOn(providerList, 'setAdvertisedLeaf').mockImplementation(
+        (publicKey: any, lastRequestableLeaf: any) => {
+          if (publicKey === partial.publicKey) {
+            advertisedLeaves.push(lastRequestableLeaf);
+          }
+          originalSetAdvertisedLeaf(publicKey, lastRequestableLeaf);
+        },
+      );
+
+      const scheduler = leecherTask.scheduler!;
+      const assignedRanges: Array<[string, number, number]> = [];
+      const originalAssignRange = scheduler.assignRange.bind(scheduler);
+      vi.spyOn(scheduler, 'assignRange').mockImplementation(
+        (publicKey: any, start: any, end: any) => {
+          assignedRanges.push([publicKey, start, end]);
+          return originalAssignRange(publicKey, start, end);
+        },
+      );
+
+      await leecherTask.start();
+
+      // The leecher fetches the two available leaves and then waits.
+      await vi.waitFor(
+        () => {
+          expect(leecherTask.getProgress().percent).toBe(50);
+        },
+        { timeout: 10000, interval: 50 },
+      );
+      expect(leecherTask.downloadComplete).toBe(false);
+      expect(providerList.get(partial.publicKey)?.lastRequestableLeaf).toBe(1);
+      expect(advertisedLeaves).toContain(1);
+      expect(assignedRanges).toEqual([
+        [partial.publicKey, 0, 0],
+        [partial.publicKey, 1, 1],
+      ]);
+
+      // Pause the source download right after it writes the third leaf
+      // (75%), so the leecher can observe the intermediate availability while
+      // the first download is still in progress.
+      const writer = partialTask.writer!;
+      const originalFlush = writer.flush.bind(writer);
+      let pausedAtThreeQuarters: Promise<void> | null = null;
+      vi.spyOn(writer, 'flush').mockImplementation(async () => {
+        const result = await originalFlush();
+        if (
+          !pausedAtThreeQuarters &&
+          result.status === 'progress' &&
+          writer.getNextExpectedLeaf() === 3
+        ) {
+          pausedAtThreeQuarters = partialTask.pause();
+        }
+        return result;
+      });
+
+      await partialTask.resume();
+      await vi.waitFor(
+        () => {
+          expect(pausedAtThreeQuarters).not.toBeNull();
+        },
+        { timeout: 10000, interval: 20 },
+      );
+      await pausedAtThreeQuarters;
+
+      expect(partialTask.getProgress().percent).toBe(75);
+      expect(partialTask.downloadComplete).toBe(false);
+
+      const partialDB = partial.managers.session.getDatabase().db;
+      const [partialRegistry] = await queryFileRegistryRecords(partialDB, {
+        rootHash,
+        spaceId: space.id,
+      });
+      const partialDownload = await getDownloadRecord(
+        partialDB,
+        partialRegistry.id,
+      );
+      expect(partialDownload?.lastPushedLeaf).toBe(2);
+
+      // The leecher sees leaf 2 become requestable and fetches it while the
+      // first download is still paused at 75%.
+      await vi.waitFor(
+        () => {
+          expect(
+            providerList.get(partial.publicKey)?.lastRequestableLeaf,
+          ).toBe(2);
+          expect(leecherTask.getProgress().percent).toBe(75);
+        },
+        { timeout: 5000, interval: 50 },
+      );
+      expect(partialTask.downloadComplete).toBe(false);
+      expect(leecherTask.downloadComplete).toBe(false);
+      expect(advertisedLeaves).toContain(2);
+      expect(assignedRanges).toEqual([
+        [partial.publicKey, 0, 0],
+        [partial.publicKey, 1, 1],
+        [partial.publicKey, 2, 2],
+      ]);
+
+      // Resume the first download to completion; the leecher fetches the last
+      // leaf and both downloads finish.
+      await partialTask.resume();
+
+      await vi.waitFor(
+        () => {
+          expect(partialTask.downloadComplete).toBe(true);
+          expect(leecherTask.downloadComplete).toBe(true);
+        },
+        { timeout: 15000, interval: 50 },
+      );
+
+      expect(providerList.get(partial.publicKey)?.lastRequestableLeaf).toBe(3);
+      expect(advertisedLeaves).toContain(3);
+      expect(assignedRanges).toEqual([
+        [partial.publicKey, 0, 0],
+        [partial.publicKey, 1, 1],
+        [partial.publicKey, 2, 2],
+        [partial.publicKey, 3, 3],
+      ]);
+      expect(leecherTask.getProgress().percent).toBe(100);
+      expect(leecherTask.getProgress().contributions).toEqual([
+        { source: partial.publicKey, percent: 100 },
+      ]);
+
+      for (const destination of [partialDestination, leecherDestination]) {
+        const size = await getFileSize(destination);
+        const handler = createFileStream(destination);
+        const downloadedTree = await generateMerkleTree({
+          stream: handler,
+          size,
+          chunkSize: DEFAULT_CHUNK_SIZE,
+        });
+        await closeFile(handler as any);
+        expect(downloadedTree.rootHash).toBe(rootHash);
+      }
     },
   );
 });
