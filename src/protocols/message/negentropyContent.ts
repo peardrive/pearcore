@@ -57,7 +57,7 @@ export abstract class NegentropyContentBaseHandler extends BaseProtocolHandler {
       return;
     }
 
-    const { result, reason } = await this.enforce(ctx, [
+    const { status, reason } = await this.enforce(ctx, [
       // author must be the connected peer, not a relay.
       notRelayed,
       // sender must be subscribed to the message topic.
@@ -68,7 +68,7 @@ export abstract class NegentropyContentBaseHandler extends BaseProtocolHandler {
       canRead(space, 'sender'),
     ]);
 
-    if (!result) {
+    if (status === 'rejected') {
       await this.reject(ctx, reason);
       return;
     }

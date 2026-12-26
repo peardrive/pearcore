@@ -13,7 +13,7 @@ import type { SpaceFileManager } from '@/managers/files/files.js';
 import type { MessageManager } from '@/managers/message.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { Database } from '@/types/database.js';
-import type { EnforcementResult } from '@/types/common.js';
+import type { StatusResult } from '@/types/common.js';
 import type { SignedProtocolMessage } from '@/utils/protocol';
 import type { SpacePolicy } from '@/utils/policy.js';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
@@ -56,7 +56,7 @@ export interface ProtocolManagers {
 }
 
 /** Outcome of running a stack of guards. */
-export type { EnforcementResult };
+export type { StatusResult };
 
 /**
  * Common base for protocol handlers.
@@ -123,22 +123,25 @@ export class BaseProtocolHandler {
    *
    * @param ctx - Context of the incoming message.
    * @param guards - Guards to evaluate, in protocol-specific order.
-   * @returns `{ result: true }` when all guards pass, otherwise a failure with
-   * the mandatory rejection reason.
+   * @returns `{ status: 'passed' }` when all guards pass, otherwise
+   * `{ status: 'rejected', reason }` with the mandatory rejection reason.
    */
   protected async enforce(
     ctx: ProtocolContext,
     guards: readonly Guard[],
-  ): Promise<EnforcementResult> {
+  ): Promise<
+    | StatusResult<'passed'>
+    | Required<StatusResult<'rejected', string>>
+  > {
     for (const guard of guards) {
       const reason = await guard(ctx);
 
       if (reason !== null) {
-        return { result: false, reason };
+        return { status: 'rejected', reason };
       }
     }
 
-    return { result: true };
+    return { status: 'passed' };
   }
 
   /**

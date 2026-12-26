@@ -20,7 +20,7 @@ export class ProfileProtocolHandler extends BaseProtocolHandler {
   ): Promise<void> {
     const ctx = this.context(socket, message, info);
 
-    const { result, reason } = await this.enforce(ctx, [
+    const { status, reason } = await this.enforce(ctx, [
       // payload must contain a valid profile and topic list.
       validPayload(validateProfileUpdateMessagePayload),
       // profile signature must verify against the profile key.
@@ -30,7 +30,7 @@ export class ProfileProtocolHandler extends BaseProtocolHandler {
       ),
     ]);
 
-    if (!result) {
+    if (status === 'rejected') {
       await this.reject(ctx, reason);
       return;
     }

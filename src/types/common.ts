@@ -32,7 +32,10 @@ export interface OperationResult<Success extends boolean = boolean>
 }
 
 /**
- * Outcome carrying a string status and an optional associated reason.
+ * Outcome of a multi-stage operation or check.
+ *
+ * Covers every status-tagged result in the package: validation stages,
+ * deliveries, file indexing, writer flushes, cooldowns and guard stacks.
  *
  * @typeParam Status - Literal union of statuses the result can report.
  * @typeParam Reason - Reason value, or `never` when no reason is attached.
@@ -46,13 +49,3 @@ export interface StatusResult<
   /** Optional reason associated with the outcome. */
   reason?: Reason;
 }
-
-/**
- * Outcome of running a stack of protocol guards.
- *
- * A rejection always carries the reason that must be sent to the peer, so a
- * handler can never reject a message without one.
- */
-export type EnforcementResult =
-  | { result: true; reason?: undefined }
-  | { result: false; reason: string };
