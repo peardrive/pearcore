@@ -7,7 +7,7 @@ import { SpaceDriveService } from '@/services/drive/drive.js';
 
 import { DEFAULT_ACCOUNT_DIR } from '@/constants/global.js';
 import { initializeManagers } from '@/managers/initialization.js';
-import type { PeerNetworkFactory } from '@/types/peer-network.js';
+import type { PeerNetworkFactory } from '@/types/network.js';
 
 export interface CreateCoreOptions {
   rootPath?: string;

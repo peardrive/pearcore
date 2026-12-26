@@ -13,7 +13,7 @@ import { ConnectionManager } from '@/managers/connection.js';
 import { MuxManager, FrameTypes } from '@/managers/multiplexer.js';
 import { SpaceFileManager } from '@/managers/files/files.js';
 import { NegentropySyncManager } from '@/managers/negentropy/negentropy.js';
-import type { PeerNetworkFactory } from '@/types/peer-network.js';
+import type { PeerNetworkFactory } from '@/types/network.js';
 
 export interface ManagerOptions {
   /**

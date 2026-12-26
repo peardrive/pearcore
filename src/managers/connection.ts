@@ -19,7 +19,7 @@ import type {
   PeerNetworkFactory,
   PeerSocket,
   PeerTopicSubscription,
-} from '@/types/peer-network.js';
+} from '@/types/network.js';
 import {
   createProfileUpdateMessage,
   createSpaceHashListMessage,
