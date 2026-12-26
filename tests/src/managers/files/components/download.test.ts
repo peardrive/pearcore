@@ -194,6 +194,34 @@ describe('SpaceDownloadTask', () => {
     );
   });
 
+  it('should register the completed file with the local file watcher', async () => {
+    const spaceFileManager = downloaderCore.managers.spaceFiles;
+    const fileWatcher = spaceFileManager.fileWatcher;
+    const destination = path.join(temporaryDirectory, 'watched-completion.bin');
+
+    expect(fileWatcher.isWatching(destination)).toBe(false);
+    const addSpy = vi.spyOn(fileWatcher, 'add');
+
+    const key = await spaceFileManager.download(
+      space,
+      SPACE_FILE_PATH,
+      rootHash,
+      destination,
+    );
+    const downloadTask = spaceFileManager.downloadTasks.get(key);
+
+    await vi.waitFor(
+      () => {
+        expect(downloadTask.downloadComplete).toBe(true);
+      },
+      { timeout: 15000, interval: 50 },
+    );
+
+    expect(addSpy).toHaveBeenCalledWith(destination);
+    expect(fileWatcher.isWatching(destination)).toBe(true);
+    expect(fileWatcher.watchedPaths).toContain(destination);
+  });
+
   it('should advertise a large in-progress download once after crossing the partial threshold', async () => {
     const spaceFileManager = downloaderCore.managers.spaceFiles;
     const session = downloaderCore.managers.session;
