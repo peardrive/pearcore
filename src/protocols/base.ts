@@ -1,4 +1,10 @@
-import type { EventEmitter } from 'node:events';
+import type {
+  Emitter,
+  EmitterEmit,
+  EmitterEventPayloads,
+  ProtocolEventExtra,
+  ProtocolEventName,
+} from '@/types/emitter.js';
 import type { SocketManager } from '@/managers/sockets.js';
 import { FrameTypes, type MuxManager } from '@/managers/multiplexer.js';
 import type { SocketLike } from '@/types/socket.js';
@@ -70,10 +76,10 @@ export class BaseProtocolHandler {
   spaceFileManager: SpaceFileManager;
   muxManager: MuxManager;
   syncManager: NegentropySyncManager | undefined;
-  emitter: EventEmitter;
-  emit: EventEmitter['emit'];
+  emitter: Emitter;
+  emit: EmitterEmit;
 
-  constructor(emitter: EventEmitter, managers: ProtocolManagers) {
+  constructor(emitter: Emitter, managers: ProtocolManagers) {
     this.sessionManager = managers.session;
     this.socketManager = managers.socket;
     this.messageManager = managers.message;
@@ -82,7 +88,7 @@ export class BaseProtocolHandler {
     this.syncManager = managers.sync;
 
     this.emitter = emitter;
-    this.emit = (event, callback) => this.emitter.emit(event, callback);
+    this.emit = this.emitter.emit.bind(this.emitter) as EmitterEmit;
   }
 
   /** Public and secret keys of the local node. */
@@ -236,12 +242,20 @@ export class BaseProtocolHandler {
    * @param ctx - Context of the incoming message.
    * @param extra - Additional event fields.
    */
-  protected emitProtocol(
-    event: string,
+  protected emitProtocol<Name extends ProtocolEventName>(
+    event: Name,
     ctx: ProtocolContext,
-    extra: Record<string, unknown> = {},
+    ...extra: keyof ProtocolEventExtra<Name> extends never
+      ? []
+      : [extra: ProtocolEventExtra<Name>]
   ): void {
-    this.emit(event, { info: ctx.info, message: ctx.message, ...extra });
+    const payload = {
+      info: ctx.info,
+      message: ctx.message,
+      ...((extra as [ProtocolEventExtra<Name>?])[0] ?? {}),
+    } as EmitterEventPayloads[Name];
+
+    this.emit(event, payload);
   }
 
   /**

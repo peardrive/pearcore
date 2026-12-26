@@ -1,4 +1,3 @@
-import type { EventEmitter } from 'node:events';
 import * as EVENTS from '@/constants/events.js';
 import { getSpace, getSpaceToTopicMap } from '@/utils/space.js';
 import { createSpaceFileEventMessage } from '@/utils/protocol';
@@ -6,6 +5,7 @@ import type { SignedSpaceFileRecord } from '@/utils/protocol/types/files.js';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
 import type { FileRecordTuple } from '@/utils/files';
 import type { Database } from '@/types/database.js';
+import type { Emitter } from '@/types/emitter.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { SocketManager } from '@/managers/sockets.js';
 import type { MessageManager } from '@/managers/message.js';
@@ -34,7 +34,7 @@ export class FileEventBroadcaster {
   private timer: ReturnType<typeof setTimeout> | null;
 
   constructor(
-    _emitter: EventEmitter,
+    _emitter: Emitter,
     {
       sessionManager,
       socketManager,

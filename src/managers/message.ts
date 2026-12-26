@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import { createChild } from '@/logger.js';
 import type { Logger } from 'pino';
 import * as EVENTS from '@/constants/events.js';
@@ -27,6 +26,7 @@ import {
 import type { SignedProtocolMessage } from '@/utils/protocol/types/base.js';
 import { pushMessageToHistory } from '@/utils/message.js';
 import type { Database } from '@/types/database.js';
+import type { Emitter } from '@/types/emitter.js';
 
 const logger: Logger = createChild('MessageManager');
 
@@ -65,9 +65,9 @@ export class MessageManager {
   socketManager: MessageManagerDependencies['socketManager'];
   muxManager: MessageManagerDependencies['muxManager'];
   protocolHandlers: Map<string, BaseProtocolHandler>;
-  emitter: EventEmitter;
+  emitter: Emitter;
 
-  constructor(emitter: EventEmitter, managers: MessageManagerDependencies) {
+  constructor(emitter: Emitter, managers: MessageManagerDependencies) {
     this.sessionManager = managers.sessionManager;
     this.throttleManager = managers.throttleManager;
     this.socketManager = managers.socketManager;

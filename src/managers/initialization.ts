@@ -14,6 +14,7 @@ import { MuxManager, FrameTypes } from '@/managers/multiplexer.js';
 import { SpaceFileManager } from '@/managers/files/files.js';
 import { NegentropySyncManager } from '@/managers/negentropy/negentropy.js';
 import type { PeerNetworkFactory } from '@/types/network.js';
+import type { Emitter, EmitterEvents } from '@/types/emitter.js';
 
 export interface ManagerOptions {
   /**
@@ -31,7 +32,7 @@ export interface ManagerStartSession {
 }
 
 export function initializeManagers(
-  emitter: EventEmitter = new EventEmitter(),
+  emitter: Emitter = new EventEmitter<EmitterEvents>(),
   options: ManagerOptions = {},
 ) {
   const sessionManager = new SessionManager();
