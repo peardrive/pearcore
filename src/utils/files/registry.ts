@@ -1,3 +1,4 @@
+import path from 'path';
 import { eq, and } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { FileHandle } from 'fs/promises';
@@ -8,6 +9,14 @@ import {
   fileRegistry,
 } from '@/database/schemas/file.js';
 import { fileExists, openFile } from '@/utils/system.js';
+import {
+  isKeptPath,
+  keepPath,
+  keptRootsOf,
+  rebaseCandidates,
+  toLocalPath,
+  toStoredPath,
+} from '@/utils/files/kept-path.js';
 import {
   getSpaceFilenameFromSource,
   getSpacePathFromSource,
@@ -33,6 +42,25 @@ export interface FileRegistryInput {
 
 /** Filters accepted by {@link queryFileRegistryRecords}. */
 export type FileRegistryFilters = Partial<FileRegistryRecord>;
+
+/**
+ * Returns a registry row with its stored path resolved for this run.
+ *
+ * `file_path` is stored in the kept form (see `kept-path.ts`); every row leaves
+ * this module with an absolute `fileSourcePath`, so callers never see the
+ * stored form.
+ *
+ * @param db - Database instance.
+ * @param row - Row as selected from the database.
+ * @returns The row with a local `fileSourcePath`.
+ */
+function toLocalRegistryRecord<T extends FileRegistryRecord | undefined>(
+  db: Database,
+  row: T,
+): T {
+  if (!row) return row;
+  return { ...row, fileSourcePath: toLocalPath(db, row.fileSourcePath) };
+}
 
 /**
  * Builds the database payload for a file registry record.
@@ -77,6 +105,7 @@ export async function createfileRegistryRecord(
   params: FileRegistryInput,
 ): Promise<{ registryId: number }> {
   const payload = buildfileRegistryPayload(params);
+  payload.fileSourcePath = toStoredPath(db, payload.fileSourcePath);
   const result = await db
     .insert(fileRegistry)
     .values(payload)
@@ -94,11 +123,13 @@ export async function getFileRegistryRecord(
   db: Database,
   registryId: number,
 ): Promise<FileRegistryRecord | undefined> {
-  return await db
+  const row = await db
     .select()
     .from(fileRegistry)
     .where(eq(fileRegistry.id, registryId))
     .get();
+
+  return toLocalRegistryRecord(db, row);
 }
 
 /**
@@ -114,16 +145,22 @@ export async function getFileRegistryRecord(
  * @param filters.metaHash - The file metadata hash.
  * @param filters.leafCount - Total number of leaf nodes in the Merkle tree.
  * @param filters.height - Height of the Merkle tree.
+ * @param db - Database instance; `fileSourcePath` is matched in its stored form.
  * @returns An array of Drizzle equality conditions (`eq`) to be used in a `where()` clause.
  */
-function createFileRegistryQueryFilters(filters: FileRegistryFilters): SQL[] {
+function createFileRegistryQueryFilters(
+  filters: FileRegistryFilters,
+  db: Database,
+): SQL[] {
   const conditions: SQL[] = [];
 
   if (filters.id !== undefined) {
     conditions.push(eq(fileRegistry.id, filters.id));
   }
   if (filters.fileSourcePath !== undefined) {
-    conditions.push(eq(fileRegistry.fileSourcePath, filters.fileSourcePath));
+    conditions.push(
+      eq(fileRegistry.fileSourcePath, toStoredPath(db, filters.fileSourcePath)),
+    );
   }
   if (filters.timestamp !== undefined) {
     conditions.push(eq(fileRegistry.timestamp, filters.timestamp));
@@ -175,14 +212,13 @@ export async function queryFileRegistryRecords(
   db: Database,
   filters: FileRegistryFilters = {},
 ): Promise<FileRegistryRecord[]> {
-  const conditions = createFileRegistryQueryFilters(filters);
+  const conditions = createFileRegistryQueryFilters(filters, db);
   const query = db.select().from(fileRegistry);
 
-  if (conditions.length > 0) {
-    return await query.where(and(...conditions));
-  }
+  const rows =
+    conditions.length > 0 ? await query.where(and(...conditions)) : await query;
 
-  return await query;
+  return rows.map((row) => toLocalRegistryRecord(db, row));
 }
 
 /**
@@ -207,6 +243,7 @@ export async function updateFileRegistryRecord(
   params: FileRegistryInput,
 ): Promise<void> {
   const payload = buildfileRegistryPayload(params);
+  payload.fileSourcePath = toStoredPath(db, payload.fileSourcePath);
   const result = await db
     .update(fileRegistry)
     .set(payload)
@@ -298,4 +335,107 @@ export async function openFileFromRegistry(
 
   const handler = await openFile(filePath);
   return handler;
+}
+/** Outcome of {@link keepRegistryPaths}. */
+export interface KeepRegistryPathsResult {
+  /** Records rewritten in the kept form. */
+  kept: number;
+  /** Of those, records whose file was found again under a moved folder. */
+  found: number;
+}
+
+/**
+ * Rewrites stored absolute paths in the kept form, once at sign-in and before
+ * anything looks for a file.
+ *
+ * - An absolute path inside a named folder is rewritten as `@name/way`.
+ * - An absolute path that leads nowhere because its folder moved after it was
+ *   stored is looked for under each named folder as it is now, and kept from
+ *   there.
+ * - A path outside every named folder is left as it is: a person's own folder,
+ *   an external disk that is not attached now.
+ *
+ * Only records that still hold an absolute path are examined, so a second run
+ * reads the two tables and writes nothing.
+ *
+ * @param db - Database instance whose folders were named with `setKeptRoots`.
+ * @returns How many records were rewritten and how many of them were found
+ *   under a moved folder.
+ */
+export async function keepRegistryPaths(
+  db: Database,
+): Promise<KeepRegistryPathsResult> {
+  const roots = keptRootsOf(db);
+  const dirs = Object.values(roots).filter(
+    (dir) => typeof dir === 'string' && dir,
+  );
+  if (dirs.length === 0) return { kept: 0, found: 0 };
+
+  const exists = async (p: string): Promise<boolean> => {
+    try {
+      return await fileExists(p);
+    } catch {
+      return false;
+    }
+  };
+
+  let kept = 0;
+  let found = 0;
+
+  const registries = await db
+    .select({ id: fileRegistry.id, at: fileRegistry.fileSourcePath })
+    .from(fileRegistry);
+
+  for (const row of registries) {
+    if (typeof row.at !== 'string' || isKeptPath(row.at)) continue;
+
+    let next = keepPath(row.at, roots);
+    if (next === row.at && !(await exists(row.at))) {
+      const candidates = dirs.flatMap((dir) => rebaseCandidates(row.at, dir));
+      for (const here of candidates) {
+        if (!(await exists(here))) continue;
+        next = keepPath(here, roots);
+        found++;
+        break;
+      }
+    }
+
+    if (next === row.at) continue;
+    await db
+      .update(fileRegistry)
+      .set({ fileSourcePath: next })
+      .where(eq(fileRegistry.id, row.id));
+    kept++;
+  }
+
+  // Where an unfinished download will be moved to. That file does not exist
+  // yet, so a destination that moved is recognized by its directory: missing
+  // where it was stored, present under the folder as it is now.
+  const downloads = await db
+    .select({ id: downloadRecord.id, at: downloadRecord.finalDestination })
+    .from(downloadRecord);
+
+  for (const row of downloads) {
+    if (typeof row.at !== 'string' || isKeptPath(row.at)) continue;
+
+    let next = keepPath(row.at, roots);
+    if (next === row.at && !(await exists(path.dirname(row.at)))) {
+      const candidates = dirs.flatMap((dir) => rebaseCandidates(row.at, dir));
+      for (const here of candidates) {
+        if (!(await exists(path.dirname(here)))) continue;
+        next = keepPath(here, roots);
+        found++;
+        break;
+      }
+    }
+
+    if (next === row.at) continue;
+    await db
+      .update(downloadRecord)
+      .set({ finalDestination: next })
+      .where(eq(downloadRecord.id, row.id));
+    kept++;
+  }
+
+  return { kept, found };
 }
