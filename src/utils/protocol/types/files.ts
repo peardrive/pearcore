@@ -81,6 +81,11 @@ export interface SpaceFileContentRequestPayload {
   spaceFilePath: string;
   slice: [number, number];
   key: string;
+  /**
+   * Root hash of the version asked for. Optional: a peer that does not send it
+   * is served the first record under `spaceFilePath`, as before.
+   */
+  rootHash?: string;
 }
 
 export interface SpaceFileContentRequestInput extends MessageSigningFields {
@@ -89,6 +94,7 @@ export interface SpaceFileContentRequestInput extends MessageSigningFields {
   leafStart: number;
   leafStop: number;
   downloadKey: string;
+  rootHash?: string;
 }
 
 /** Payload of a space-file content cancel message. */

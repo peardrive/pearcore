@@ -47,16 +47,21 @@ export class SpaceFileContentRequestHandler extends BaseProtocolHandler {
       return;
     }
 
-    const { spaceFilePath, slice, key } = message.payload;
+    const { spaceFilePath, slice, key, rootHash } = message.payload;
 
     const parsed = parseFilePath(spaceFilePath);
     const spacePath = parsed.dir;
     const spaceFilename = parsed.filename;
 
+    // One space path can hold more than one version on this device: a file
+    // shared again under the same name, or a newer version being downloaded
+    // beside the one held. A request that names its version is served that
+    // version or nothing; one that does not is served the first record.
     const registryRecords = await queryFileRegistryRecords(this.db, {
       spaceId: space.id,
       spacePath,
       spaceFilename,
+      ...(rootHash ? { rootHash } : {}),
     });
 
     if (registryRecords.length === 0) {

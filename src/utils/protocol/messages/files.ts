@@ -176,6 +176,7 @@ export async function createSpaceFileTreeResponseMessage({
  * @param params.leafStart - First leaf of the Merkle tree in the sequence.
  * @param params.leafStop - Last leaf of the Merkle tree in the sequence.
  * @param params.downloadKey - Request download key for stream routing.
+ * @param params.rootHash - Optional root hash of the version asked for.
  * @param params.secretKey - Sender's Ed25519 secret key
  * @param params.publicKey - Sender's Ed25519 public key
  * @param params.nonce - Optional pre-generated nonce (hex)
@@ -188,6 +189,7 @@ export async function createSpaceFileContentRequestMessage({
   leafStart,
   leafStop,
   downloadKey,
+  rootHash,
   secretKey,
   publicKey,
   nonce,
@@ -203,10 +205,13 @@ export async function createSpaceFileContentRequestMessage({
   if (!secretKey) throw new Error('secretKey is required');
   if (!publicKey) throw new Error('publicKey is required');
 
+  // the version is named only when the caller knows it, so a message without
+  // it stays exactly what earlier versions send
   const payload = {
     spaceFilePath,
     slice: [leafStart, leafStop],
     key: downloadKey,
+    ...(rootHash ? { rootHash } : {}),
   };
 
   return await createBaseMessage({

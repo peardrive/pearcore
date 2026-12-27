@@ -281,6 +281,7 @@ export class SpaceDownloadTask {
       topic: this.topic!,
       spaceFilePath: this.spaceFilePath!,
       downloadKey: this.key!,
+      rootHash: this.rootHash!,
     });
 
     this.tracker = new ProgressTracker({ total: this.leafCount ?? undefined });

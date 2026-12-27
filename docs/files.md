@@ -47,6 +47,15 @@ The rule itself is `src/utils/files/kept-path.ts`. It has no imports, so it runs
 
 <br>
 
+## Which file a request names
+
+Two requests fetch a file from a peer, and both are answered from the space of the message's topic and from no other.
+
+- A tree request (`SpaceFileTreeRequest`) names the space path and the root hash. A file shared under the same path in another space is not found.
+- A content request (`SpaceFileContentRequest`) names the space path and a slice of leaves, and since this version the root hash of the version it downloads (`rootHash`, optional). One space path can hold more than one version on a device: a file shared again under the same name, or a newer version downloading beside the one held. With `rootHash` the peer serves that version or rejects the request with "space file not found"; without it (a peer on an earlier version) it serves the first record under the path, as before.
+
+<br>
+
 ## Related documentation
 
 - [Core Services](/core-services)

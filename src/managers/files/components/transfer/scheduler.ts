@@ -31,6 +31,8 @@ export interface LeafDeliverySchedulerDependencies {
   topic: string;
   spaceFilePath: string;
   downloadKey: string;
+  /** Root hash of the version being downloaded, named in every request. */
+  rootHash?: string;
 }
 
 export class LeafDeliveryScheduler {
@@ -42,6 +44,7 @@ export class LeafDeliveryScheduler {
   private topic: string;
   private spaceFilePath: string;
   private downloadKey: string;
+  private rootHash: string | undefined;
   private queue: Array<[number, number]>;
   private assignments: Map<string, LeafAssignment>;
   private penalties: Map<string, number>;
@@ -55,6 +58,7 @@ export class LeafDeliveryScheduler {
     topic,
     spaceFilePath,
     downloadKey,
+    rootHash,
   }: LeafDeliverySchedulerDependencies) {
     this.sessionManager = sessionManager;
     this.socketManager = socketManager;
@@ -64,6 +68,7 @@ export class LeafDeliveryScheduler {
     this.topic = topic;
     this.spaceFilePath = spaceFilePath;
     this.downloadKey = downloadKey;
+    this.rootHash = rootHash;
 
     /**
      * Queue the leaf index ranges pending for assignment.
@@ -204,6 +209,7 @@ export class LeafDeliveryScheduler {
       leafStart: start,
       leafStop: end,
       downloadKey: this.downloadKey,
+      rootHash: this.rootHash,
       publicKey: credentials.publicKey,
       secretKey: credentials.secretKey,
     });
