@@ -372,11 +372,34 @@ export class SpaceFileManager {
   }
 
   /**
+   * Finds the running download of one version of a file in a space.
+   * @param spaceId - Space ID.
+   * @param spaceFilePath - Full space file path.
+   * @param rootHash - Root hash of the version.
+   * @returns The key of its download task, or `undefined`.
+   */
+  findDownloadKey(spaceId: number, spaceFilePath: string, rootHash: string) {
+    for (const [key, task] of this.downloadTasks) {
+      if (
+        task.spaceId === spaceId &&
+        task.spaceFilePath === spaceFilePath &&
+        task.rootHash === rootHash
+      ) {
+        return key;
+      }
+    }
+    return undefined;
+  }
+
+  /**
    * Creates new download task.
    * @param space - Space object instance including ID.
    * @param spaceFilePath - Full space file path.
    * @param rootHash - Root hash of space file's Merkle tree.
    * @param finalDestination - Final local destination path for the downloaded file.
+   * @returns The key of the download task. A version that is already being
+   * downloaded in this space returns the key of that task: the destination of
+   * the first request holds.
    */
   async download(
     space: SpaceRecord,
@@ -384,6 +407,12 @@ export class SpaceFileManager {
     rootHash: string,
     finalDestination: string,
   ) {
+    // One download per version of a file in a space. The temporary file is
+    // named by the space, the path and the root hash, so a second task for the
+    // same version would write the same file and add a second record.
+    const running = this.findDownloadKey(space.id, spaceFilePath, rootHash);
+    if (running) return running;
+
     const spaceDownloadTask = this.createDownloadTask();
 
     const key = this.generateDownloadKey();
