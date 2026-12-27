@@ -62,6 +62,8 @@ It is asked before a file's content is sent (a file that is gone, unavailable or
 
 `proveFile(record)` answers the same question with the full hash of the file, compared with the record's root hash. A touched file with the same bytes is `here`; other bytes under the same size and time are `changed`. It reads the whole file, so it is run on demand and never at start.
 
+An application asks by registry id: `spaceFiles.locateLocalFile(registryId)` and `spaceFiles.proveLocalFile(registryId)`. Both answer `undefined` for an id without a record.
+
 Not behind this door yet: the check of every record at start (`LocalFileRegistry.init()`, which hashes in the indexing pool and compares the same size and time) and the delivery pipeline's own open.
 
 <br>

@@ -11,6 +11,8 @@ import {
   type FileRecordQuery,
   type FileRecordTuple,
   type FileRecordRemoveInput,
+  locateFile,
+  proveFile,
 } from '@/utils/files';
 import { getErrorMessage } from '@/utils/general.js';
 import { parseFilePath } from '@/utils/parsers.js';
@@ -369,6 +371,31 @@ export class SpaceFileManager {
    */
   async removeLocalFile(registryId: number) {
     await this.localFileRegistry.delete({ registryId });
+  }
+
+  /**
+   * Finds the local file of a registry record with one look at it: no hashing.
+   * @param registryId - Local file registry ID.
+   * @returns Where the file is (`here`, `changed`, `gone` or `unavailable`),
+   * or `undefined` when there is no such record.
+   */
+  async locateLocalFile(registryId: number) {
+    const record = await getFileRegistryRecord(this.db, registryId);
+    return record ? locateFile(record) : undefined;
+  }
+
+  /**
+   * Proves the local file of a registry record: hashes all of it and compares
+   * the result with the record's root hash. This reads the whole file, so it
+   * is meant to be asked for (a person opening a file's details, a background
+   * pass on a computer), never run for every record at start.
+   * @param registryId - Local file registry ID.
+   * @returns `here` when the bytes are the record's, `changed` when they are
+   * not, `gone` or `unavailable`; `undefined` when there is no such record.
+   */
+  async proveLocalFile(registryId: number) {
+    const record = await getFileRegistryRecord(this.db, registryId);
+    return record ? proveFile(record) : undefined;
   }
 
   /**
