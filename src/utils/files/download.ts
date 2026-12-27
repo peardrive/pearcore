@@ -3,7 +3,7 @@ import fs from 'fs/promises';
 import { eq } from 'drizzle-orm';
 import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
 import { downloadRecord, fileRegistry } from '@/database/schemas/file.js';
-import { createDirectory, createEmptyFile } from '@/utils/system.js';
+import { createDirectory, createEmptyFile, moveFile } from '@/utils/system.js';
 import {
   getFileMetaHash,
   getFileMetaHashFromSource,
@@ -175,7 +175,7 @@ export async function setDownloadAsComplete(
   const finalFilePath = toLocalPath(db, download.finalDestination);
 
   await createDirectory(path.dirname(finalFilePath));
-  await fs.rename(tempFilePath, finalFilePath);
+  await moveFile(tempFilePath, finalFilePath);
 
   const metaHash = await getFileMetaHashFromSource(finalFilePath);
 

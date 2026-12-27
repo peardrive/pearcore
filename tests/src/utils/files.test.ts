@@ -1,7 +1,8 @@
 import path from 'path';
 import { createReadStream } from 'fs';
+import fsPromises from 'fs/promises';
 import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
-import { describe, it, afterEach, beforeEach, expect } from 'vitest';
+import { describe, it, afterEach, beforeEach, expect, vi } from 'vitest';
 import { createSpace } from '@/utils/space.js';
 import {
   generateMerkleTree,
@@ -426,6 +427,48 @@ describe('File Utils', () => {
     });
 
     describe('setDownloadAsComplete', () => {
+      it('should finish a download whose destination is on another volume', async () => {
+        const { registryId } = await createDownloadRecord(db, {
+          tempFilePath: tempFilePath,
+          finalDestination: destinationFilePath,
+          spaceId: spaceId,
+          spacePath: spaceDirectoryPath,
+          spaceFilename: spaceFilename,
+          rootHash: tree.rootHash,
+          leafCount: getLeafCount(fileSize, DEFAULT_CHUNK_SIZE),
+          height: tree.levels.length - 1,
+        });
+        await fsPromises.copyFile(filePath, tempFilePath);
+
+        // a rename between two volumes is refused by the system
+        const rename = fsPromises.rename.bind(fsPromises);
+        const spy = vi
+          .spyOn(fsPromises, 'rename')
+          .mockImplementation(async (from, to) => {
+            if (from === tempFilePath) {
+              throw Object.assign(
+                new Error('EXDEV: cross-device link not permitted'),
+                { code: 'EXDEV' },
+              );
+            }
+            return rename(from, to);
+          });
+
+        try {
+          await setDownloadAsComplete(db, registryId);
+        } finally {
+          spy.mockRestore();
+        }
+
+        await expect(fileExists(tempFilePath)).resolves.toBe(false);
+        expect(await getFileSize(destinationFilePath)).toEqual(
+          await getFileSize(filePath),
+        );
+        const completed = (await getFileRegistryRecord(db, registryId))!;
+        expect(completed.fileSourcePath).toEqual(destinationFilePath);
+        expect(await getDownloadRecord(db, registryId)).toBeUndefined();
+      });
+
       it('should sucessfully move download record into final completion stage', async () => {
         const { registryId } = await createDownloadRecord(db, {
           tempFilePath: tempFilePath,
