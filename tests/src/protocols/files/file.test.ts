@@ -408,6 +408,57 @@ describe('Space File Protocols', () => {
       expect(responses[0].message.payload.tree.rootHash).toEqual(rootHash);
     });
 
+    it('should not give the tree of a file that is shared in another space', async () => {
+      await deleteFileRecord(primaryDB, 1); // remove preloaded file registry
+
+      // the same file under the same space path, but only in a second space
+      // that the requester is not a reader of
+      const otherParams = await buildTestSpacePayload({
+        spaceName: 'OtherSpace',
+        publicKey: primary.publicKey,
+        permissionRead: 0,
+        permissionBroadcast: 0,
+        readWhitelist: [primary.publicKey],
+        broadcastWhitelist: [],
+      });
+      const { spaceId: otherSpaceId } = await createSpaceForPublicKey(
+        primaryDB,
+        otherParams,
+        primary.secretKey,
+      );
+      expect(otherSpaceId).not.toBe(1);
+
+      const other = await generateFileTreeRecord(primaryDB, {
+        fileSourcePath: filePath,
+        spacePath: spacePath,
+        spaceFilename: spaceFilename,
+        spaceId: otherSpaceId,
+      });
+      expect(other.rootHash).toBe(rootHash);
+
+      // asked for in the first space, where the file is not shared
+      const message = await createSpaceFileTreeRequestMessage({
+        topic: spaceTopicHash,
+        rootHash: rootHash,
+        spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+        publicKey: secondary.publicKey,
+        secretKey: secondary.secretKey,
+      });
+
+      await deliverMessage(primary, secondary, message);
+      await factory.settle();
+
+      expect(
+        inboxOf(secondary).of(EVENTS.SpaceFileTreeResponse, primary),
+      ).toHaveLength(0);
+
+      const replies = inboxOf(secondary).of(EVENTS.Reject, primary);
+      expect(replies).toHaveLength(1);
+      expect(replies[0].message.payload.reason).toBe(
+        MESSAGES.SPACE_FILE_NOT_FOUND,
+      );
+    });
+
     it('should response with the last downloaded leaf for partially download file', async () => {
       await deleteFileRecord(primaryDB, 1); // remove preloaded file registry
 
