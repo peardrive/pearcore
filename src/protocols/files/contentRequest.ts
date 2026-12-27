@@ -5,6 +5,7 @@ import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base
 import { parseFilePath } from '@/utils/parsers.js';
 import {
   getDownloadRecord,
+  locateFile,
   queryFileRegistryRecords,
 } from '@/utils/files';
 import { validateSpaceFileContentRequestPayload } from '@/utils/protocol';
@@ -74,6 +75,22 @@ export class SpaceFileContentRequestHandler extends BaseProtocolHandler {
     const maxAvailableLeafs = downloadRecord
       ? downloadRecord.lastPushedLeaf
       : registry.leafCount - 1;
+
+    // The one door to the local file. A file that is gone, or whose folder is
+    // not named in this run, cannot be sent. A file whose size or time changed
+    // since its tree was made holds other bytes than the tree describes, until
+    // the watcher has indexed it again. A download in progress is the
+    // exception: its file grows with every leaf, and each leaf it holds was
+    // verified against the tree before it was written.
+    const location = await locateFile(registry);
+    if (
+      location.state === 'gone' ||
+      location.state === 'unavailable' ||
+      (location.state === 'changed' && !downloadRecord)
+    ) {
+      await this.reject(ctx, MESSAGES.FILE_NOT_ACCESSIBLE_MESSAGE);
+      return;
+    }
 
     const [startLeaf, endLeaf] = slice;
 

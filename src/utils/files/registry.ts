@@ -21,6 +21,7 @@ import {
   getSpaceFilenameFromSource,
   getSpacePathFromSource,
 } from '@/utils/files/metadata.js';
+import { locateFile } from '@/utils/files/locate.js';
 import type { Database } from '@/types/database.js';
 import type { SpaceWithWhitelists } from '@/utils/space.js';
 import { getSpace } from '@/utils/space.js';
@@ -383,7 +384,11 @@ export async function keepRegistryPaths(
   let found = 0;
 
   const registries = await db
-    .select({ id: fileRegistry.id, at: fileRegistry.fileSourcePath })
+    .select({
+      id: fileRegistry.id,
+      at: fileRegistry.fileSourcePath,
+      metaHash: fileRegistry.metaHash,
+    })
     .from(fileRegistry);
 
   for (const row of registries) {
@@ -391,12 +396,30 @@ export async function keepRegistryPaths(
 
     let next = keepPath(row.at, roots);
     if (next === row.at && !(await exists(row.at))) {
+      // Several files can stand at likely places. The one with the size and
+      // time the record holds is the record's file; without such a match the
+      // first file found is taken, and the registry's check at start hashes
+      // it again because its size or time differ.
       const candidates = dirs.flatMap((dir) => rebaseCandidates(row.at, dir));
+      let first: string | null = null;
+      let match: string | null = null;
       for (const here of candidates) {
-        if (!(await exists(here))) continue;
-        next = keepPath(here, roots);
+        const location = await locateFile({
+          fileSourcePath: here,
+          metaHash: row.metaHash,
+        }).catch(() => null);
+        if (!location || location.state === 'gone') continue;
+        if (location.state === 'here') {
+          match = here;
+          break;
+        }
+        first ??= here;
+      }
+
+      const at = match ?? first;
+      if (at) {
+        next = keepPath(at, roots);
         found++;
-        break;
       }
     }
 

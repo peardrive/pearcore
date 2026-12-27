@@ -9,6 +9,7 @@ import {
   createfileRegistryRecord,
   findPath,
   getDownloadRecord,
+  getFileMetaHashFromSource,
   getFileRegistryRecord,
   isKeptPath,
   keepPath,
@@ -345,6 +346,42 @@ describe('kept paths', () => {
         kept: 0,
         found: 0,
       });
+    });
+
+    it('takes the file the record describes when two stand at likely places', async () => {
+      const was = path.join(base, 'DDDD0001', 'Documents', 'app');
+      let connection = await open(was);
+      const spaceId = await makeSpace(connection.db);
+      await put(path.join(was, WAY));
+      // the record holds the size and time of its file
+      const old = await createfileRegistryRecord(connection.db, {
+        fileSourcePath: path.join(was, WAY),
+        spaceId,
+        spacePath: '/chat',
+        spaceFilename: 'IMG_7903.png',
+        rootHash: '4'.repeat(64),
+        metaHash: await getFileMetaHashFromSource(path.join(was, WAY)),
+        leafCount: 1,
+        height: 1,
+      });
+
+      await moveContainer(connection, 'DDDD0001', 'DDDD0002');
+      const now = path.join(base, 'DDDD0002', 'Documents', 'app');
+
+      // another file of the same name, at a place the longer end of the old
+      // path leads to: <data>/app/rooms/... is tried before <data>/rooms/...
+      const decoy = path.join(now, 'app', WAY);
+      await fs.mkdir(path.dirname(decoy), { recursive: true });
+      await fs.writeFile(decoy, 'y'.repeat(900));
+
+      connection = await open(now);
+      setKeptRoots(connection.db, { data: now });
+
+      expect(await keepRegistryPaths(connection.db)).toEqual({
+        kept: 1,
+        found: 1,
+      });
+      expect(storedPath(connection, old.registryId)).toBe(KEPT);
     });
 
     it('rewrites an absolute path that is still valid without counting it as found', async () => {

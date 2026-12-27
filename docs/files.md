@@ -47,6 +47,25 @@ The rule itself is `src/utils/files/kept-path.ts`. It has no imports, so it runs
 
 <br>
 
+## Is the file still what its record says
+
+A record says where a file was when it was registered. `locateFile(record)` (`src/utils/files/locate.ts`) is the one place that answers whether it still is, with one `stat` and no hashing:
+
+| Answer | Meaning |
+| --- | --- |
+| `here` | A file is at the path, with the size and time the record holds. |
+| `changed` | A file is at the path, but its size or time differ. Its bytes may no longer be the ones the record's tree describes. |
+| `gone` | There is no file at the path. |
+| `unavailable` | The record is stored under a folder that is not named in this run. The file is not lost; it cannot be reached from here. |
+
+It is asked before a file's content is sent (a file that is gone, unavailable or changed is rejected with "the requested file is not accessible locally"; a download in progress is exempt from `changed`, because its file grows), before a download is taken up again, and when a file is looked for after its folder moved (of several files at likely places, the one the record describes is taken).
+
+`proveFile(record)` answers the same question with the full hash of the file, compared with the record's root hash. A touched file with the same bytes is `here`; other bytes under the same size and time are `changed`. It reads the whole file, so it is run on demand and never at start.
+
+Not behind this door yet: the check of every record at start (`LocalFileRegistry.init()`, which hashes in the indexing pool and compares the same size and time) and the delivery pipeline's own open.
+
+<br>
+
 ## Which file a request names
 
 Two requests fetch a file from a peer, and both are answered from the space of the message's topic and from no other.

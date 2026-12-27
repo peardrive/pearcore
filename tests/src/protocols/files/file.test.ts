@@ -1,5 +1,6 @@
 // @ts-nocheck
 import path from 'path';
+import fsPromises from 'fs/promises';
 import * as EVENTS from '@/constants/events.js';
 import * as MESSAGES from '@/constants/messages.js';
 import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
@@ -884,6 +885,47 @@ describe('Space File Protocols', () => {
 
         expect(received).toHaveLength(1);
         expect(received[0].chunk).toEqual(await firstChunkOf(filePath));
+      });
+    });
+
+    describe('a file that is no longer what its record says', () => {
+      const ask = () =>
+        createSpaceFileContentRequestMessage({
+          topic: spaceTopicHash,
+          spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+          rootHash,
+          leafStart: 0,
+          leafStop: 0,
+          downloadKey: testKey,
+          publicKey: secondary.publicKey,
+          secretKey: secondary.secretKey,
+        });
+
+      it('should reject a request for a file that is gone from the disk', async () => {
+        await fsPromises.rm(filePath);
+
+        await deliverMessage(primary, secondary, await ask());
+        await factory.settle();
+
+        const replies = inboxOf(secondary).of(EVENTS.Reject, primary);
+        expect(replies).toHaveLength(1);
+        expect(replies[0].message.payload.reason).toBe(
+          MESSAGES.FILE_NOT_ACCESSIBLE_MESSAGE,
+        );
+      });
+
+      it('should reject a request for a file that changed since it was shared', async () => {
+        // other bytes under the same path: the record's tree no longer describes them
+        await generateRandomFile(filePath, 2);
+
+        await deliverMessage(primary, secondary, await ask());
+        await factory.settle();
+
+        const replies = inboxOf(secondary).of(EVENTS.Reject, primary);
+        expect(replies).toHaveLength(1);
+        expect(replies[0].message.payload.reason).toBe(
+          MESSAGES.FILE_NOT_ACCESSIBLE_MESSAGE,
+        );
       });
     });
   });
