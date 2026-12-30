@@ -27,6 +27,14 @@ This page is being expanded. The source tree is the best reference for now.
 
 The public API is assembled in `src/core.ts` and exposed through the `createCore()` factory.
 
+`createCore()` accepts:
+
+- `rootPath` - directory that holds account metadata and each account's database.
+- `roots` - folders the application owns, by name (`{ data: '/where/it/is/now' }`). Local file paths inside them are stored by that name instead of as absolute paths, so file records survive the folder being moved. See [File Sharing](/files#where-a-local-file-is-stored). Defaults to `{ core: rootPath }`.
+- `bootstrap` - DHT bootstrap nodes.
+- `user` - credentials to authenticate with immediately.
+- `peerNetworkFactory` - peer network used for discovery and connections; defaults to HyperDHT/Hyperswarm.
+
 <br>
 
 ## Manager lifecycle

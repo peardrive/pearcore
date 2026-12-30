@@ -12,9 +12,28 @@ import {
   createfileRegistryRecord,
   getFileRegistryRecord,
 } from '@/utils/files/registry.js';
+import { toLocalPath, toStoredPath } from '@/utils/files/kept-path.js';
 import type { Database } from '@/types/database.js';
 
 export type DownloadRecord = typeof downloadRecord.$inferSelect;
+
+/**
+ * Returns a download row with its stored destination resolved for this run.
+ *
+ * `final_destination` is stored in the kept form (see `kept-path.ts`); every
+ * row leaves this module with an absolute `finalDestination`.
+ *
+ * @param db - Drizzle database instance.
+ * @param row - Row as selected from the database.
+ * @returns The row with a local `finalDestination`.
+ */
+function toLocalDownloadRecord<T extends DownloadRecord | undefined>(
+  db: Database,
+  row: T,
+): T {
+  if (!row) return row;
+  return { ...row, finalDestination: toLocalPath(db, row.finalDestination) };
+}
 
 /** Input required to create a partial download record. */
 export interface CreateDownloadRecordInput {
@@ -104,7 +123,7 @@ export async function createDownloadRecord(
   await db.insert(downloadRecord).values({
     registryId,
     lastPushedLeaf: -1,
-    finalDestination,
+    finalDestination: toStoredPath(db, finalDestination),
   });
 
   return { registryId };
@@ -126,7 +145,7 @@ export async function getDownloadRecord(
     .where(eq(downloadRecord.registryId, registryId))
     .get();
 
-  return result;
+  return toLocalDownloadRecord(db, result);
 }
 
 /**
@@ -153,7 +172,7 @@ export async function setDownloadAsComplete(
     throw new Error(`No download record for registry ${registryId}`);
 
   const tempFilePath = registry.fileSourcePath;
-  const finalFilePath = download.finalDestination;
+  const finalFilePath = toLocalPath(db, download.finalDestination);
 
   await createDirectory(path.dirname(finalFilePath));
   await fs.rename(tempFilePath, finalFilePath);
@@ -162,7 +181,10 @@ export async function setDownloadAsComplete(
 
   await db
     .update(fileRegistry)
-    .set({ fileSourcePath: finalFilePath, metaHash: metaHash })
+    .set({
+      fileSourcePath: toStoredPath(db, finalFilePath),
+      metaHash: metaHash,
+    })
     .where(eq(fileRegistry.id, registryId));
 
   await db
@@ -210,6 +232,6 @@ export async function updateDownloadRecord(
 export async function listDownloadRecords(
   db: Database,
 ): Promise<DownloadRecord[]> {
-  const query = await db.select().from(downloadRecord);
-  return query;
+  const rows = await db.select().from(downloadRecord);
+  return rows.map((row) => toLocalDownloadRecord(db, row));
 }

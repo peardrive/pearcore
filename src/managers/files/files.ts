@@ -2,6 +2,8 @@ import { createChild } from '@/logger.js';
 import {
   listDownloadRecords,
   deleteFileRecord,
+  getFileRegistryRecord,
+  isKeptPath,
   type FileRecordAddInput,
   type FileRecordDiffInput,
   type FileRecordList,
@@ -284,6 +286,21 @@ export class SpaceFileManager {
 
     const downloads = await listDownloadRecords(this.db);
     for (const task of downloads) {
+      // A download stored under a folder that is not named in this run cannot
+      // be resumed here, and it is not lost either: it waits for the run that
+      // names the folder again.
+      const registry = await getFileRegistryRecord(this.db, task.registryId);
+      if (
+        isKeptPath(task.finalDestination) ||
+        (registry && isKeptPath(registry.fileSourcePath))
+      ) {
+        logger.warn(
+          { registryId: task.registryId },
+          'download not resumed: its folder is not named in this run',
+        );
+        continue;
+      }
+
       const spaceDownloadTask = this.createDownloadTask();
       // create and assign the download key to the task to be used for requests.
       const downloadKey = this.generateDownloadKey();
