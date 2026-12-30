@@ -2,11 +2,12 @@ import * as EVENTS from '@/constants/events.js';
 import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
 import { isDefined, now } from '@/utils/general.js';
 import { getSpace, getSpaceTopicHash } from '@/utils/space.js';
-import { fileExists, posixPathJoin } from '@/utils/system.js';
+import { posixPathJoin } from '@/utils/system.js';
 import {
   getFileRegistryRecord,
   getFileTreeRecord,
   getTemporarySourcePathForSpaceFile,
+  locateFile,
   createDownloadRecord,
   createFileIndexRecord,
   setDownloadAsComplete,
@@ -281,6 +282,7 @@ export class SpaceDownloadTask {
       topic: this.topic!,
       spaceFilePath: this.spaceFilePath!,
       downloadKey: this.key!,
+      rootHash: this.rootHash!,
     });
 
     this.tracker = new ProgressTracker({ total: this.leafCount ?? undefined });
@@ -308,8 +310,15 @@ export class SpaceDownloadTask {
       );
     }
 
-    const exists = await fileExists(registry.fileSourcePath);
-    if (!exists) {
+    // "changed" is the ordinary state of a half-written file: it grew since
+    // its record was made
+    const location = await locateFile(registry);
+    if (location.state === 'unavailable') {
+      throw new Error(
+        `Folder not named in this run for download resume: ${registry.fileSourcePath}`,
+      );
+    }
+    if (location.state === 'gone') {
       throw new Error(
         `Temporary file missing for download resume: ${registry.fileSourcePath}`,
       );

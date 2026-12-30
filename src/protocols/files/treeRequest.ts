@@ -54,7 +54,10 @@ export class SpaceFileTreeRequestHandler extends BaseProtocolHandler {
     const { spaceFilePath, rootHash } = message.payload;
     const parsedSpacePath = parseFilePath(spaceFilePath);
 
+    // the tree of a file is given only from the space the request names: the
+    // same path and root hash can exist in a space the requester cannot read
     const registryQuery = await queryFileRegistryRecords(this.db, {
+      spaceId: space.id,
       rootHash,
       spacePath: parsedSpacePath.dir,
       spaceFilename: parsedSpacePath.filename,

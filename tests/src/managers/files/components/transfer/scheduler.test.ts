@@ -167,6 +167,45 @@ describe('LeafDeliveryScheduler', () => {
     });
   });
 
+  describe('sendContentRequest', () => {
+    const sentBy = async (rootHash?: string) => {
+      const sent: any[] = [];
+      const named = new LeafDeliveryScheduler({
+        sessionManager: primaryCore.managers.session,
+        socketManager: { getConnectedSockets: () => [{}] },
+        messageManager: {
+          sendMessageToSocket: async (message: any) => {
+            sent.push(message);
+          },
+        },
+        connectionManager: primaryCore.managers.connection,
+        providerList: primaryCore.providerList,
+        topic: space.topicHash,
+        spaceFilePath: spaceFilePath,
+        downloadKey: 'download-key',
+        rootHash,
+      } as any);
+
+      await named.sendContentRequest(providerCore.publicKey, 0, 4);
+      return sent;
+    };
+
+    it('should name the version being downloaded in the request', async () => {
+      const sent = await sentBy('ab'.repeat(32));
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0].payload.rootHash).toBe('ab'.repeat(32));
+      expect(sent[0].payload.slice).toEqual([0, 4]);
+    });
+
+    it('should send the request as before when no version is known', async () => {
+      const sent = await sentBy();
+
+      expect(sent).toHaveLength(1);
+      expect('rootHash' in sent[0].payload).toBe(false);
+    });
+  });
+
   describe('file request batch size', () => {
     const createBatchScheduler = (
       batchSize: number,

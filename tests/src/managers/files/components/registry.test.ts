@@ -10,6 +10,9 @@ import {
   listDownloadRecords,
   getTemporarySourcePathForSpaceFile,
   getFileRegistryRecord,
+  keepRegistryPaths,
+  keptRootsOf,
+  setKeptRoots,
 } from '@/utils/files';
 import {
   deleteFile,
@@ -127,6 +130,58 @@ describe('LocalFileRegistry', () => {
 
       const list = await queryFileRegistryRecords(db, {});
       expect(list.length).toBe(0);
+    });
+
+    it('should keep a registry whose folder is not named in this run', async () => {
+      const { registryId } = await generateFileTreeRecord(db, {
+        fileSourcePath: filePath,
+        spacePath: '/',
+        spaceFilename: 'file.txt',
+        spaceId: 1,
+      });
+
+      // stored by a run that named `data`; this run does not name it
+      const roots = keptRootsOf(db);
+      setKeptRoots(db, { data: temporaryDirectory });
+      await keepRegistryPaths(db);
+      setKeptRoots(db, {});
+
+      const addSpy = vi.spyOn(fileRecords, 'add');
+      await localFileRegistry.init();
+      await localFileRegistry.whenIdle();
+
+      const registry = await getFileRegistryRecord(db, registryId);
+      expect(registry?.fileSourcePath).toBe('@data/test.txt');
+      expect(addSpy).not.toHaveBeenCalled();
+
+      // the run that names the folder again finds the file
+      setKeptRoots(db, { data: temporaryDirectory });
+      expect((await getFileRegistryRecord(db, registryId))?.fileSourcePath).toBe(
+        filePath,
+      );
+      setKeptRoots(db, roots);
+    });
+
+    it('should keep a download whose folder is not named in this run', async () => {
+      const roots = keptRootsOf(db);
+      setKeptRoots(db, { data: temporaryDirectory });
+      const { registryId } = await createDownloadRecord(db, {
+        tempFilePath: path.join(temporaryDirectory, 'partial', 'icon.png'),
+        finalDestination: path.join(temporaryDirectory, 'final.icon.png'),
+        spaceId: 1,
+        spacePath: '/',
+        spaceFilename: 'icon.png',
+        rootHash: 'd'.repeat(64),
+        leafCount: 1,
+        height: 0,
+      });
+      setKeptRoots(db, {});
+
+      await expect(core.managers.spaceFiles.init()).resolves.toBeUndefined();
+
+      expect(await listDownloadRecords(db)).toHaveLength(1);
+      expect(await getFileRegistryRecord(db, registryId)).toBeTruthy();
+      setKeptRoots(db, roots);
     });
 
     // A download cut off by an app reinstall left a record whose half-written file was gone. Resuming it threw

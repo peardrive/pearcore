@@ -1,5 +1,6 @@
 // @ts-nocheck
 import path from 'path';
+import fsPromises from 'fs/promises';
 import * as EVENTS from '@/constants/events.js';
 import * as MESSAGES from '@/constants/messages.js';
 import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
@@ -408,6 +409,57 @@ describe('Space File Protocols', () => {
       expect(responses[0].message.payload.tree.rootHash).toEqual(rootHash);
     });
 
+    it('should not give the tree of a file that is shared in another space', async () => {
+      await deleteFileRecord(primaryDB, 1); // remove preloaded file registry
+
+      // the same file under the same space path, but only in a second space
+      // that the requester is not a reader of
+      const otherParams = await buildTestSpacePayload({
+        spaceName: 'OtherSpace',
+        publicKey: primary.publicKey,
+        permissionRead: 0,
+        permissionBroadcast: 0,
+        readWhitelist: [primary.publicKey],
+        broadcastWhitelist: [],
+      });
+      const { spaceId: otherSpaceId } = await createSpaceForPublicKey(
+        primaryDB,
+        otherParams,
+        primary.secretKey,
+      );
+      expect(otherSpaceId).not.toBe(1);
+
+      const other = await generateFileTreeRecord(primaryDB, {
+        fileSourcePath: filePath,
+        spacePath: spacePath,
+        spaceFilename: spaceFilename,
+        spaceId: otherSpaceId,
+      });
+      expect(other.rootHash).toBe(rootHash);
+
+      // asked for in the first space, where the file is not shared
+      const message = await createSpaceFileTreeRequestMessage({
+        topic: spaceTopicHash,
+        rootHash: rootHash,
+        spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+        publicKey: secondary.publicKey,
+        secretKey: secondary.secretKey,
+      });
+
+      await deliverMessage(primary, secondary, message);
+      await factory.settle();
+
+      expect(
+        inboxOf(secondary).of(EVENTS.SpaceFileTreeResponse, primary),
+      ).toHaveLength(0);
+
+      const replies = inboxOf(secondary).of(EVENTS.Reject, primary);
+      expect(replies).toHaveLength(1);
+      expect(replies[0].message.payload.reason).toBe(
+        MESSAGES.SPACE_FILE_NOT_FOUND,
+      );
+    });
+
     it('should response with the last downloaded leaf for partially download file', async () => {
       await deleteFileRecord(primaryDB, 1); // remove preloaded file registry
 
@@ -692,6 +744,189 @@ describe('Space File Protocols', () => {
       } finally {
         secondary.managers.spaceFiles.downloadTasks.delete(testKey);
       }
+    });
+
+    describe('a request that names its version', () => {
+      let otherFilePath: any = null;
+      let otherRootHash: any = null;
+
+      // feeds what the requester receives for `testKey` into a list
+      const receive = () => {
+        const received: Array<{ leafIndex: number; chunk: Buffer }> = [];
+        secondary.managers.spaceFiles.downloadTasks.set(testKey, {
+          handleChunk: async (leafIndex: number, chunk: Buffer) => {
+            received.push({ leafIndex, chunk });
+          },
+          stop: async () => {},
+        });
+        return received;
+      };
+
+      const firstChunkOf = async (file: string) => {
+        const handler = await openFile(file);
+        const { size } = await handler.stat();
+        const chunk = await getFileChunk(handler, size, 0, DEFAULT_CHUNK_SIZE);
+        await closeFile(handler);
+        return chunk;
+      };
+
+      beforeEach(async () => {
+        // a second file shared under the same space path: another version
+        otherFilePath = path.join(root, 'tempfile-again');
+        await generateRandomFile(otherFilePath, 1); // 1 MB
+
+        const result = await generateFileTreeRecord(primaryDB, {
+          fileSourcePath: otherFilePath,
+          spacePath,
+          spaceFilename,
+          spaceId: 1,
+        });
+
+        otherRootHash = result.rootHash;
+        expect(otherRootHash).not.toBe(rootHash);
+      });
+
+      afterEach(() => {
+        secondary.managers.spaceFiles.downloadTasks.delete(testKey);
+      });
+
+      it.each([
+        ['the first', () => [rootHash, filePath]],
+        ['the second', () => [otherRootHash, otherFilePath]],
+      ])('should deliver %s version when it is named', async (_, pick) => {
+        const [wanted, source] = pick();
+        const received = receive();
+
+        const message = await createSpaceFileContentRequestMessage({
+          topic: spaceTopicHash,
+          spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+          rootHash: wanted,
+          leafStart: 0,
+          leafStop: 0,
+          downloadKey: testKey,
+          publicKey: secondary.publicKey,
+          secretKey: secondary.secretKey,
+        });
+        expect(message.payload.rootHash).toBe(wanted);
+
+        await deliverMessage(primary, secondary, message);
+        const taskResult =
+          await primary.managers.spaceFiles.waitForDeliveryTask(testKey);
+        expect(taskResult.succeed).toBe(true);
+        await factory.settle();
+
+        expect(received).toHaveLength(1);
+        expect(received[0].chunk).toEqual(await firstChunkOf(source));
+      });
+
+      it('should reject a named version that is not held', async () => {
+        const message = await createSpaceFileContentRequestMessage({
+          topic: spaceTopicHash,
+          spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+          rootHash: 'c'.repeat(64),
+          leafStart: 0,
+          leafStop: 0,
+          downloadKey: testKey,
+          publicKey: secondary.publicKey,
+          secretKey: secondary.secretKey,
+        });
+
+        await deliverMessage(primary, secondary, message);
+        await factory.settle();
+
+        const replies = inboxOf(secondary).of(EVENTS.Reject, primary);
+        expect(replies).toHaveLength(1);
+        expect(replies[0].message.payload.reason).toBe(
+          MESSAGES.SPACE_FILE_NOT_FOUND,
+        );
+      });
+
+      it('should reject a root hash that is not a hex string', async () => {
+        const message = await createSpaceFileContentRequestMessage({
+          topic: spaceTopicHash,
+          spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+          rootHash: 'not-a-hash',
+          leafStart: 0,
+          leafStop: 0,
+          downloadKey: testKey,
+          publicKey: secondary.publicKey,
+          secretKey: secondary.secretKey,
+        });
+
+        await deliverMessage(primary, secondary, message);
+        await factory.settle();
+
+        const replies = inboxOf(secondary).of(EVENTS.Reject, primary);
+        expect(replies).toHaveLength(1);
+        expect(replies[0].message.payload.reason).toBe(
+          'rootHash should be hex string',
+        );
+      });
+
+      it('should serve a request without a version as before', async () => {
+        const received = receive();
+
+        const message = await createSpaceFileContentRequestMessage({
+          topic: spaceTopicHash,
+          spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+          leafStart: 0,
+          leafStop: 0,
+          downloadKey: testKey,
+          publicKey: secondary.publicKey,
+          secretKey: secondary.secretKey,
+        });
+        expect('rootHash' in message.payload).toBe(false);
+
+        await deliverMessage(primary, secondary, message);
+        const taskResult =
+          await primary.managers.spaceFiles.waitForDeliveryTask(testKey);
+        expect(taskResult.succeed).toBe(true);
+        await factory.settle();
+
+        expect(received).toHaveLength(1);
+        expect(received[0].chunk).toEqual(await firstChunkOf(filePath));
+      });
+    });
+
+    describe('a file that is no longer what its record says', () => {
+      const ask = () =>
+        createSpaceFileContentRequestMessage({
+          topic: spaceTopicHash,
+          spaceFilePath: posixPathJoin(spacePath, spaceFilename),
+          rootHash,
+          leafStart: 0,
+          leafStop: 0,
+          downloadKey: testKey,
+          publicKey: secondary.publicKey,
+          secretKey: secondary.secretKey,
+        });
+
+      it('should reject a request for a file that is gone from the disk', async () => {
+        await fsPromises.rm(filePath);
+
+        await deliverMessage(primary, secondary, await ask());
+        await factory.settle();
+
+        const replies = inboxOf(secondary).of(EVENTS.Reject, primary);
+        expect(replies).toHaveLength(1);
+        expect(replies[0].message.payload.reason).toBe(
+          MESSAGES.FILE_NOT_ACCESSIBLE_MESSAGE,
+        );
+      });
+
+      it('should reject a request for a file that changed since it was shared', async () => {
+        // other bytes under the same path: the record's tree no longer describes them
+        await generateRandomFile(filePath, 2);
+
+        await deliverMessage(primary, secondary, await ask());
+        await factory.settle();
+
+        const replies = inboxOf(secondary).of(EVENTS.Reject, primary);
+        expect(replies).toHaveLength(1);
+        expect(replies[0].message.payload.reason).toBe(
+          MESSAGES.FILE_NOT_ACCESSIBLE_MESSAGE,
+        );
+      });
     });
   });
 

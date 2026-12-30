@@ -1,8 +1,16 @@
 // @ts-nocheck
 import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
 import { createCore } from '@/core';
+import path from 'path';
+import fs from 'fs/promises';
 import { createAccount } from '@/utils/accounts.js';
-import { makeTempDir, cleanup } from '../../helpers/general.js';
+import { createSpace } from '@/utils/space.js';
+import { createfileRegistryRecord } from '@/utils/files';
+import {
+  makeTempDir,
+  cleanup,
+  buildTestSpacePayload,
+} from '../../helpers/general.js';
 
 describe('AccountService', () => {
   let core;
@@ -190,6 +198,69 @@ describe('AccountService', () => {
 
       for (const spy of stopSpies) {
         expect(spy).toHaveBeenCalledTimes(1);
+      }
+    });
+  });
+
+  describe('named folders (roots)', () => {
+    const username = 'me';
+    const password = 'me';
+
+    const storedPath = (id) =>
+      core.managers.session
+        .getDatabase()
+        .sqlite.prepare('select file_path as p from file_registry where id = ?')
+        .get(id).p;
+
+    async function register(source) {
+      const { db } = core.managers.session.getDatabase();
+      const space = await createSpace(
+        db,
+        await buildTestSpacePayload({ spaceName: path.basename(source) }),
+      );
+      await fs.mkdir(path.dirname(source), { recursive: true });
+      await fs.writeFile(source, 'content');
+      const { registryId } = await createfileRegistryRecord(db, {
+        fileSourcePath: source,
+        spaceId: space.spaceId,
+        spacePath: '/',
+        spaceFilename: path.basename(source),
+        rootHash: 'a'.repeat(64),
+        metaHash: 'meta',
+        leafCount: 1,
+        height: 1,
+      });
+      return registryId;
+    }
+
+    it('should name its own root when the application names no folder', async () => {
+      await core.accounts.create(username, password);
+      await core.accounts.authenticate(username, password);
+
+      const id = await register(path.join(tempDir, username, 'drive', 'a.bin'));
+      expect(storedPath(id)).toBe(`@core/${username}/drive/a.bin`);
+
+      await core.accounts.logout();
+    });
+
+    it('should rewrite absolute paths at sign-in once the folder is named', async () => {
+      const dataDir = await makeTempDir();
+      const source = path.join(dataDir, 'rooms', 'x', 'a.bin');
+
+      try {
+        // stored while the application named no folder: an absolute path
+        await core.accounts.create(username, password);
+        await core.accounts.authenticate(username, password);
+        const id = await register(source);
+        expect(storedPath(id)).toBe(source);
+        await core.accounts.logout();
+
+        core = await createCore({ rootPath: tempDir, roots: { data: dataDir } });
+        await core.accounts.authenticate(username, password);
+        expect(storedPath(id)).toBe('@data/rooms/x/a.bin');
+        await core.accounts.logout();
+      } finally {
+        await cleanup(dataDir);
       }
     });
   });

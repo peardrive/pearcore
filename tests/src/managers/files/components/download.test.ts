@@ -133,6 +133,55 @@ describe('SpaceDownloadTask', () => {
     expect(progress.percent).toBe(100);
   });
 
+  it('should run one download when the same version is asked for twice', { timeout: 20000 }, async () => {
+    const spaceFileManager = downloaderCore.managers.spaceFiles;
+    const db = downloaderCore.managers.session.getDatabase().db;
+    const parsed = parseFilePath(SPACE_FILE_PATH);
+    const twiceFinalPath = path.join(temporaryDirectory, 'twice.bin');
+
+    const held = async () =>
+      (
+        await queryFileRegistryRecords(db, {
+          spaceId: space.id,
+          spacePath: parsed.dir,
+          spaceFilename: parsed.filename,
+          rootHash,
+        })
+      ).length;
+    const before = await held();
+
+    // asked for twice before the first has finished: a double click, or two
+    // parts of an application that both want the file
+    const [first, second] = await Promise.all([
+      spaceFileManager.download(space, SPACE_FILE_PATH, rootHash, twiceFinalPath),
+      spaceFileManager.download(space, SPACE_FILE_PATH, rootHash, twiceFinalPath),
+    ]);
+
+    expect(second).toBe(first);
+    expect(spaceFileManager.downloadTasks.size).toBe(1);
+
+    const downloadTask = spaceFileManager.downloadTasks.get(first);
+    await vi.waitFor(
+      () => {
+        expect(downloadTask.downloadComplete).toBe(true);
+      },
+      { timeout: 15000, interval: 100 },
+    );
+
+    // one more record for this version, not two
+    expect(await held()).toBe(before + 1);
+    expect(await getFileSize(twiceFinalPath)).toBe(
+      await getFileSize(providerFilePath),
+    );
+
+    // once it has finished, the task is gone and the version can be asked for again
+    await vi.waitFor(() => {
+      expect(
+        spaceFileManager.findDownloadKey(space.id, SPACE_FILE_PATH, rootHash),
+      ).toBeUndefined();
+    });
+  });
+
   it('should advertise the downloaded file as a full provider on completion and clean up the task', async () => {
     const spaceFileManager = downloaderCore.managers.spaceFiles;
     const downloaderSession = downloaderCore.managers.session;

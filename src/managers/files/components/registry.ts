@@ -27,6 +27,7 @@ import {
   getDownloadRecord,
   getFileRegistryRecord,
   listDownloadRegistryIds,
+  isKeptPath,
   type FileRegistryRecord,
 } from '@/utils/files';
 import {
@@ -403,8 +404,20 @@ export class LocalFileRegistry {
     this.stopping = false;
 
     const spaceTopicMap = await getSpaceToTopicMap(this.db);
-    const records = await queryFileRegistryRecords(this.db, {});
+    const stored = await queryFileRegistryRecords(this.db, {});
     const downloadIds = await listDownloadRegistryIds(this.db);
+
+    // A record stored under a folder that is not named in this run cannot be
+    // resolved to a local path. Its file is not available here, which is not
+    // the same as deleted: the record is neither indexed nor watched, and it
+    // is kept for the run that names the folder again.
+    const records = stored.filter((rec) => !isKeptPath(rec.fileSourcePath));
+    if (records.length < stored.length) {
+      logger.warn(
+        { count: stored.length - records.length },
+        'file records skipped: their folder is not named in this run',
+      );
+    }
 
     /**
      * reduce() will group file regisries by the sourceFilePath

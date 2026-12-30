@@ -2,6 +2,8 @@ import { createChild } from '@/logger.js';
 import {
   listDownloadRecords,
   deleteFileRecord,
+  getFileRegistryRecord,
+  isKeptPath,
   type FileRecordAddInput,
   type FileRecordDiffInput,
   type FileRecordList,
@@ -9,6 +11,8 @@ import {
   type FileRecordQuery,
   type FileRecordTuple,
   type FileRecordRemoveInput,
+  locateFile,
+  proveFile,
 } from '@/utils/files';
 import { getErrorMessage } from '@/utils/general.js';
 import { parseFilePath } from '@/utils/parsers.js';
@@ -284,6 +288,21 @@ export class SpaceFileManager {
 
     const downloads = await listDownloadRecords(this.db);
     for (const task of downloads) {
+      // A download stored under a folder that is not named in this run cannot
+      // be resumed here, and it is not lost either: it waits for the run that
+      // names the folder again.
+      const registry = await getFileRegistryRecord(this.db, task.registryId);
+      if (
+        isKeptPath(task.finalDestination) ||
+        (registry && isKeptPath(registry.fileSourcePath))
+      ) {
+        logger.warn(
+          { registryId: task.registryId },
+          'download not resumed: its folder is not named in this run',
+        );
+        continue;
+      }
+
       const spaceDownloadTask = this.createDownloadTask();
       // create and assign the download key to the task to be used for requests.
       const downloadKey = this.generateDownloadKey();
@@ -355,11 +374,59 @@ export class SpaceFileManager {
   }
 
   /**
+   * Finds the local file of a registry record with one look at it: no hashing.
+   * @param registryId - Local file registry ID.
+   * @returns Where the file is (`here`, `changed`, `gone` or `unavailable`),
+   * or `undefined` when there is no such record.
+   */
+  async locateLocalFile(registryId: number) {
+    const record = await getFileRegistryRecord(this.db, registryId);
+    return record ? locateFile(record) : undefined;
+  }
+
+  /**
+   * Proves the local file of a registry record: hashes all of it and compares
+   * the result with the record's root hash. This reads the whole file, so it
+   * is meant to be asked for (a person opening a file's details, a background
+   * pass on a computer), never run for every record at start.
+   * @param registryId - Local file registry ID.
+   * @returns `here` when the bytes are the record's, `changed` when they are
+   * not, `gone` or `unavailable`; `undefined` when there is no such record.
+   */
+  async proveLocalFile(registryId: number) {
+    const record = await getFileRegistryRecord(this.db, registryId);
+    return record ? proveFile(record) : undefined;
+  }
+
+  /**
+   * Finds the running download of one version of a file in a space.
+   * @param spaceId - Space ID.
+   * @param spaceFilePath - Full space file path.
+   * @param rootHash - Root hash of the version.
+   * @returns The key of its download task, or `undefined`.
+   */
+  findDownloadKey(spaceId: number, spaceFilePath: string, rootHash: string) {
+    for (const [key, task] of this.downloadTasks) {
+      if (
+        task.spaceId === spaceId &&
+        task.spaceFilePath === spaceFilePath &&
+        task.rootHash === rootHash
+      ) {
+        return key;
+      }
+    }
+    return undefined;
+  }
+
+  /**
    * Creates new download task.
    * @param space - Space object instance including ID.
    * @param spaceFilePath - Full space file path.
    * @param rootHash - Root hash of space file's Merkle tree.
    * @param finalDestination - Final local destination path for the downloaded file.
+   * @returns The key of the download task. A version that is already being
+   * downloaded in this space returns the key of that task: the destination of
+   * the first request holds.
    */
   async download(
     space: SpaceRecord,
@@ -367,6 +434,12 @@ export class SpaceFileManager {
     rootHash: string,
     finalDestination: string,
   ) {
+    // One download per version of a file in a space. The temporary file is
+    // named by the space, the path and the root hash, so a second task for the
+    // same version would write the same file and add a second record.
+    const running = this.findDownloadKey(space.id, spaceFilePath, rootHash);
+    if (running) return running;
+
     const spaceDownloadTask = this.createDownloadTask();
 
     const key = this.generateDownloadKey();

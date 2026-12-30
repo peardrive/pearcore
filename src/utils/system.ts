@@ -90,6 +90,37 @@ export async function createEmptyFile(filePath: string): Promise<void> {
 }
 
 /**
+ * Moves a file, also onto another volume.
+ *
+ * A rename cannot cross volumes (`EXDEV`): a data folder on the internal disk
+ * and a destination on an external one, a temporary folder on its own
+ * partition. The file is then copied beside its destination, renamed into
+ * place in one step, and the source removed, so the destination never holds a
+ * half-written file.
+ *
+ * @param from - Absolute path of the file.
+ * @param to - Absolute path to move it to.
+ */
+export async function moveFile(from: string, to: string): Promise<void> {
+  try {
+    await fs.rename(from, to);
+    return;
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'EXDEV') throw error;
+  }
+
+  const beside = `${to}.moving`;
+  try {
+    await fs.copyFile(from, beside);
+    await fs.rename(beside, to);
+  } catch (error: unknown) {
+    await fs.rm(beside, { force: true });
+    throw error;
+  }
+  await fs.rm(from, { force: true });
+}
+
+/**
  * Remove file locally.
  * @param filePath  - Absolute file path.
  */

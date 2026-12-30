@@ -153,7 +153,7 @@ export function validateSpaceFileTreeResponsePayload(
 export function validateSpaceFileContentRequestPayload(
   message: ProtocolMessageLike,
 ): ValidationResult {
-  const { spaceFilePath, slice, key } = message.payload;
+  const { spaceFilePath, slice, key, rootHash } = message.payload;
 
   const rules: ValidationRule[] = [
     ['spaceFilePath should be a string', () => isString(spaceFilePath)],
@@ -161,6 +161,12 @@ export function validateSpaceFileContentRequestPayload(
     ['start should be an integer', () => Number.isInteger(slice[0])],
     ['stop should be an integer', () => Number.isInteger(slice[1])],
     ['key should be a string', () => isString(key)],
+    [
+      'rootHash should be hex string',
+      () =>
+        !isDefined(rootHash) ||
+        (isString(rootHash) && validateHexString(rootHash)),
+    ],
   ];
 
   for (const [reason, condition] of rules) {

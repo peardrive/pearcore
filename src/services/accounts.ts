@@ -1,3 +1,5 @@
+import path from 'path';
+import { createChild } from '@/logger.js';
 import { isDefined, isString } from '@/utils/general.js';
 import { loadAccountDatabase } from '@/database/database.js';
 import {
@@ -7,13 +9,21 @@ import {
   deleteAccount,
   createAccountFromMnemonic,
 } from '@/utils/accounts.js';
+import { keepRegistryPaths } from '@/utils/files/registry.js';
+import { setKeptRoots } from '@/utils/files/kept-path.js';
+
+const logger = createChild('AccountService');
 
 export class AccountService {
   [key: string]: any;
 
-  constructor(emitter: any, { managers, root }: any) {
+  constructor(emitter: any, { managers, root, roots }: any) {
     this.managers = managers;
     this.root = root;
+    // Folders the application names; a file path inside one is stored by that
+    // name (see utils/files/kept-path.ts). Normalized the way `path.join`
+    // builds the paths under it, so a relative root matches too.
+    this.roots = roots ?? { core: path.normalize(root) };
   }
 
   static STATES = {
@@ -101,6 +111,22 @@ export class AccountService {
 
     const creds = await authenticateAccount(username, password, this.root);
     const { sqlite, db } = await loadAccountDatabase(username, this.root);
+
+    // Before anything looks for a file: name the folders for this database and
+    // bring records stored with absolute paths to the kept form. A record whose
+    // folder moved since it was stored is pointed at where its file is now.
+    // This never stops a sign-in.
+    setKeptRoots(db, this.roots);
+    try {
+      const { kept, found } = await keepRegistryPaths(db);
+      if (kept > 0) {
+        logger.info(
+          `${kept} file record(s) now stored without an absolute path, ${found} found again under a moved folder`,
+        );
+      }
+    } catch (err) {
+      logger.warn({ err }, 'file records keep the paths they had');
+    }
 
     // install the authenticated session and start peer discovery, file
     // management and message-history reconciliation

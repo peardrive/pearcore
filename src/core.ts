@@ -9,9 +9,20 @@ import { DEFAULT_ACCOUNT_DIR } from '@/constants/global.js';
 import { initializeManagers } from '@/managers/initialization.js';
 import type { PeerNetworkFactory } from '@/types/network.js';
 import type { Emitter, EmitterEvents } from '@/types/emitter.js';
+import type { KeptRoots } from '@/utils/files/kept-path.js';
 
 export interface CreateCoreOptions {
   rootPath?: string;
+  /**
+   * Folders the application owns, by name: `{ data: '/where/it/is/now' }`.
+   *
+   * A local file path inside one of them is stored as `@data/the/way` instead
+   * of an absolute path, and resolved against the folder as it is in each run.
+   * Records then survive the folder being moved (iOS relocates the application
+   * container on every install). Names are lowercase letters, digits and `-`.
+   * Defaults to `{ core: rootPath }`.
+   */
+  roots?: KeptRoots;
   bootstrap?: string | null;
   user?: {
     username: string;
@@ -50,6 +61,7 @@ export interface CoreServices {
  */
 export async function createCore({
   rootPath = DEFAULT_ACCOUNT_DIR,
+  roots = undefined,
   bootstrap = null,
   user = null,
   peerNetworkFactory = undefined,
@@ -63,6 +75,7 @@ export async function createCore({
   const accounts = new AccountService(emitter, {
     managers: managers,
     root: rootPath,
+    roots,
   });
 
   if (bootstrap) managers.session.setBootstrapperEndpoint(bootstrap);
