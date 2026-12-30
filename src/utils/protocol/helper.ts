@@ -10,10 +10,11 @@ import {
   canonicalStringify,
 } from '@/utils/crypto';
 import { nonceIsValid, now, spaceSecretIsValid } from '@/utils/general.js';
+import type { ProtocolRecord } from '@/utils/general.js';
 import { computeMessageId } from '@/utils/message.js';
-import type { ProtocolRecord } from './helpers.js';
 import type {
   BaseMessageInput,
+  ProtocolMessageHeader,
   SignedProtocolMessage,
 } from './types/base.js';
 import type {
@@ -136,27 +137,21 @@ export async function decryptPayload({
  * @param params.topic - Topic name
  * @param params.publicKey - Ed25519 public key
  * @param params.secretKey - Ed25519 secret key (64 bytes)
- * @param [params.payload]
+ * @param params.payload - Message payload
  * @param [params.nonce] - Hex string
  * @param [params.timestamp]
  *
  * @returns Signed message
  */
-export function createBaseMessage<Payload>(
-  params: BaseMessageInput<Payload> & { payload: Payload },
-): Promise<SignedProtocolMessage<Payload>>;
-export function createBaseMessage(
-  params: BaseMessageInput,
-): Promise<SignedProtocolMessage<unknown | null>>;
-export async function createBaseMessage<Payload = unknown>({
+export async function createBaseMessage<Payload>({
   type,
   topic,
   publicKey,
   secretKey,
-  payload = null as Payload,
+  payload,
   nonce,
   timestamp,
-}: BaseMessageInput<Payload>): Promise<SignedProtocolMessage<Payload | null>> {
+}: BaseMessageInput<Payload>): Promise<SignedProtocolMessage<Payload>> {
   if (!type) throw new Error('type is required');
   if (!topic) throw new Error('topic is required');
   if (!publicKey) throw new Error('publicKey is required');
@@ -178,72 +173,45 @@ export async function createBaseMessage<Payload = unknown>({
 
   return {
     ...unsignedMsg,
-    payload: payload as Payload | null,
     signature,
   };
 }
 
 /**
- * Builds the exact string a base message is signed over (`canonicalStringify` of the
- * unsigned message) from its header fields and the canonical JSON of its payload.
+ * Rebuilds the exact string that was signed for a message.
  *
- * RFC 8785 sorts the keys (nonce, payload, publicKey, timestamp, topic, type) and
- * serializes primitives like `JSON.stringify`, so splicing the already canonical payload
- * gives byte-identical output without parsing or re-serializing the payload.
+ * The signature covers the canonical JSON of all unsigned fields. Header values are
+ * canonicalized and sorted by key here. The payload is already canonical JSON, so it
+ * is inserted directly without parsing or serializing it again.
  *
- * @param header - Unsigned message header fields.
- * @param canonicalPayload - Canonical JSON of the payload (as stored in the messages table).
+ * @param header - Unsigned message fields.
+ * @param canonicalPayload - Canonical JSON of the payload.
  */
 export function buildCanonicalMessageString(
-  {
-    type,
-    topic,
-    publicKey,
-    nonce,
-    timestamp,
-  }: {
-    type: string;
-    topic: string;
-    publicKey: string;
-    nonce: string;
-    timestamp: number;
-  },
+  header: ProtocolMessageHeader,
   canonicalPayload: string,
 ): string {
-  return (
-    '{"nonce":' +
-    JSON.stringify(nonce) +
-    ',"payload":' +
-    canonicalPayload +
-    ',"publicKey":' +
-    JSON.stringify(publicKey) +
-    ',"timestamp":' +
-    JSON.stringify(timestamp) +
-    ',"topic":' +
-    JSON.stringify(topic) +
-    ',"type":' +
-    JSON.stringify(type) +
-    '}'
+  const entries: Array<[string, string]> = Object.entries(header).map(
+    ([key, value]) => [key, canonicalStringify(value)],
   );
+  entries.push(['payload', canonicalPayload]);
+  entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+  return `{${entries
+    .map(([key, value]) => `${canonicalStringify(key)}:${value}`)
+    .join(',')}}`;
 }
 
 /**
- * Verifies a message signature from its header and canonical payload, without
- * materializing (or re-serializing) the payload object.
- * The header fields must be validated beforehand (hex keys, integer timestamp).
+ * Verifies a signature using the message header and canonical payload JSON.
+ * The payload is not parsed or re-serialized. Header fields must already be validated.
  *
- * @param header - Unsigned message header fields.
+ * @param header - Unsigned message fields.
  * @param canonicalPayload - Canonical JSON of the payload.
- * @param signature - 128-char hex signature.
+ * @param signature - Hex signature of the canonical message string.
  */
 export async function verifyCanonicalMessageSignature(
-  header: {
-    type: string;
-    topic: string;
-    publicKey: string;
-    nonce: string;
-    timestamp: number;
-  },
+  header: ProtocolMessageHeader,
   canonicalPayload: string,
   signature: string,
 ): Promise<boolean> {

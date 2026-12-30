@@ -1,6 +1,6 @@
 import * as EVENTS from '@/constants/events.js';
 import { signJSON, verifySignedJSON } from '@/utils/crypto';
-import { createBaseMessage } from '../core.js';
+import { createBaseMessage } from '../helper.js';
 import type { SignedProtocolMessage } from '../types/base.js';
 import type {
   SpaceFileContentCancelInput,
