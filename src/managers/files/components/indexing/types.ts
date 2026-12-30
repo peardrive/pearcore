@@ -1,4 +1,6 @@
-export type { IndexTaskResult } from '@/utils/files/indexing.js';
+import type { IndexTaskResult } from '@/utils/files/indexing.js';
+
+export type { IndexTaskResult };
 
 /**
  * Why a file is being indexed. Used to order the shared task queue:
@@ -45,13 +47,59 @@ export interface IndexingServiceOptions {
   onTaskEnd?: (filePath: string, durationMs: number) => void;
 }
 
-export type {
-  WorkerBatchItem,
-  WorkerBatchMessage,
-  WorkerCancelRequest,
-  WorkerIndexItem,
-  WorkerIndexRequest,
-  WorkerProgressMessage,
-  WorkerRequest,
-  WorkerResponse,
-} from '@/utils/worker.js';
+/** One file inside a worker batch. */
+export interface WorkerIndexItem {
+  taskId: number;
+  filePath: string;
+  expectedMetaHash: string | null;
+  chunkSize: number;
+  blockSize: number;
+  verifyBlocks: boolean;
+  abortCheckEveryLeaves: number;
+  progressEveryLeaves: number;
+}
+
+/** Message sent from the pool to a worker thread. */
+export interface WorkerIndexRequest {
+  type: 'index';
+  id: number;
+  items: WorkerIndexItem[];
+}
+
+/**
+ * Message sent from the pool to a worker thread asking it to stop working on
+ * the given tasks. Ids are assigned by the pool and never reused.
+ */
+export interface WorkerCancelRequest {
+  type: 'cancel';
+  taskIds: number[];
+}
+
+/** Any message the pool may send to a worker thread. */
+export type WorkerRequest = WorkerIndexRequest | WorkerCancelRequest;
+
+/** Progress message sent from a worker thread to the pool. */
+export interface WorkerProgressMessage {
+  type: 'progress';
+  taskId: number;
+  completed: number;
+  total: number;
+}
+
+/** One finished item inside a batch response. */
+export type WorkerBatchItem =
+  | { taskId: number; result: IndexTaskResult; durationMs: number }
+  | {
+      taskId: number;
+      error: { message: string; code?: string };
+      durationMs: number;
+    };
+
+/** Result message sent from a worker thread to the pool. */
+export interface WorkerBatchMessage {
+  type: 'batch';
+  id: number;
+  items: WorkerBatchItem[];
+}
+
+export type WorkerResponse = WorkerProgressMessage | WorkerBatchMessage;

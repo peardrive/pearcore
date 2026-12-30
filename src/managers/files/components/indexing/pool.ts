@@ -1,21 +1,23 @@
 import { performance } from 'node:perf_hooks';
+import type { Worker } from 'node:worker_threads';
 import { createChild } from '@/logger.js';
-import {
-  DEFAULT_CHUNK_SIZE,
-  INDEX_BLOCK_SIZE,
-} from '@/constants/global.js';
+import { DEFAULT_CHUNK_SIZE, INDEX_BLOCK_SIZE } from '@/constants/global.js';
 import { indexLocalFile } from '@/utils/files/indexing.js';
 import {
+  postWorkerMessage,
   resolveWorkerScript,
-  spawnWorker,
-  type ManagedWorker,
-  type WorkerResponse,
+  startWorker,
+  terminateWorker,
 } from '@/utils/worker.js';
-import { IndexTaskQueue, type QueuedIndexTask } from '@/managers/files/components/indexing/queue.js';
+import {
+  IndexTaskQueue,
+  type QueuedIndexTask,
+} from '@/managers/files/components/indexing/queue.js';
 import type {
   IndexTaskInput,
   IndexTaskResult,
   IndexingServiceOptions,
+  WorkerResponse,
 } from '@/managers/files/components/indexing/types.js';
 
 const logger = createChild('FileIndexing');
@@ -25,7 +27,7 @@ const MAX_ATTEMPTS = 2;
 
 /** A worker slot, or an in-process slot when threads are unavailable. */
 interface IndexingSlot {
-  worker: ManagedWorker<WorkerResponse> | null;
+  worker: Worker | null;
   /** Tasks currently in flight for this slot (a batch, or one inline task). */
   tasks: QueuedIndexTask[];
   /** Pool-side task id -> task, for attributing progress and results. */
@@ -76,10 +78,7 @@ export class IndexingService {
 
   constructor(options: IndexingServiceOptions = {}) {
     this.workers = Math.max(0, options.workers ?? 2);
-    this.progressEveryLeaves = Math.max(
-      1,
-      options.progressEveryLeaves ?? 1,
-    );
+    this.progressEveryLeaves = Math.max(1, options.progressEveryLeaves ?? 1);
     this.chunkSize = options.chunkSize ?? DEFAULT_CHUNK_SIZE;
     this.blockSize = Math.max(
       this.chunkSize,
@@ -211,12 +210,10 @@ export class IndexingService {
 
     task.cancelRequested = true;
 
-    const slot = this.slots.find((candidate) =>
-      candidate.tasks.includes(task),
-    );
+    const slot = this.slots.find((candidate) => candidate.tasks.includes(task));
 
     if (slot?.worker && task.workerTaskId !== null) {
-      slot.worker.postMessage({
+      postWorkerMessage(slot.worker, {
         type: 'cancel',
         taskIds: [task.workerTaskId],
       });
@@ -334,11 +331,7 @@ export class IndexingService {
 
       if (!slot.worker) continue;
 
-      try {
-        await slot.worker.terminate();
-      } catch {
-        // the worker may already be gone
-      }
+      await terminateWorker(slot.worker);
     }
 
     this.slots = [];
@@ -352,7 +345,7 @@ export class IndexingService {
 
     this.started = true;
     this.workerScript = resolveWorkerScript(
-      new URL('../../../../utils/worker.js', import.meta.url),
+      new URL('./worker.js', import.meta.url),
     );
 
     if (!this.workerScript) {
@@ -384,7 +377,7 @@ export class IndexingService {
   private attachWorker(slot: IndexingSlot): void {
     if (!this.workerScript) return;
 
-    slot.worker = spawnWorker<WorkerResponse>(this.workerScript, {
+    slot.worker = startWorker<WorkerResponse>(this.workerScript, {
       onMessage: (message) => {
         this.onWorkerMessage(slot, message);
       },
@@ -392,6 +385,8 @@ export class IndexingService {
         this.onWorkerFailure(slot, error);
       },
       onExit: (code) => {
+        slot.worker = null;
+
         if (this.stopped || code === 0) return;
 
         this.onWorkerFailure(
@@ -467,7 +462,7 @@ export class IndexingService {
         this.onTaskStart?.(task.filePath);
       }
 
-      slot.worker.postMessage({
+      postWorkerMessage(slot.worker, {
         type: 'index',
         id: slot.requestId,
         items,
