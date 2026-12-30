@@ -1,5 +1,5 @@
 import * as EVENTS from '@/constants/events.js';
-import { createBaseMessage } from '../core.js';
+import { createBaseMessage } from '../helper.js';
 import type { SignedProtocolMessage } from '../types/base.js';
 import type {
   RejectionForMessageInput,

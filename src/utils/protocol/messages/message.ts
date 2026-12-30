@@ -1,7 +1,6 @@
 import * as EVENTS from '@/constants/events.js';
-import { nonceIsValid } from '@/utils/general.js';
-import { createBaseMessage } from '../core.js';
-import { isPlainObject } from '../helpers.js';
+import { isPlainObject, nonceIsValid } from '@/utils/general.js';
+import { createBaseMessage } from '../helper.js';
 import type { SignedProtocolMessage } from '../types/base.js';
 import type {
   DeliveredMessage,

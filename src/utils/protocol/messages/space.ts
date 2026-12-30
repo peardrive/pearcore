@@ -1,5 +1,5 @@
 import * as EVENTS from '@/constants/events.js';
-import { createBaseMessage, generateNonceFromPayoad } from '../core.js';
+import { createBaseMessage, generateNonceFromPayoad } from '../helper.js';
 import type { SignedProtocolMessage } from '../types/base.js';
 import type {
   SpaceHashListMessageInput,

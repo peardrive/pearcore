@@ -28,10 +28,15 @@ export interface MessageSigningFields {
 }
 
 /** Parameters for creating a base signed message. */
-export interface BaseMessageInput<
-  Payload = unknown,
-> extends MessageSigningFields {
+export interface BaseMessageInput<Payload = unknown>
+  extends MessageSigningFields {
   type: string;
   topic: string;
-  payload?: Payload;
+  payload: Payload;
 }
+
+/** Header fields covered by a message signature. */
+export type ProtocolMessageHeader = Omit<
+  SignedProtocolMessage,
+  'payload' | 'signature'
+>;

@@ -4,7 +4,7 @@ import {
   validateTimestamp,
 } from '@/utils/general.js';
 import type { ValidationResult } from '@/types/common.js';
-import type { ValidationRule } from '../helpers.js';
+import type { ValidationRule } from '@/utils/general.js';
 import type { ProtocolMessageLike } from '../types/base.js';
 
 /**
