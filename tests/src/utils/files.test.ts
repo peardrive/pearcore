@@ -1,7 +1,7 @@
 import path from 'path';
 import { createReadStream } from 'fs';
 import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
-import { describe, it, afterEach, beforeEach, expect } from 'vitest';
+import { describe, it, afterEach, beforeEach, expect, vi } from 'vitest';
 import { createSpace } from '@/utils/space.js';
 import {
   generateMerkleTree,
@@ -38,6 +38,7 @@ import {
   getFileTreeLeafs,
   openFileFromRegistry,
   updateDownloadRecord,
+  updateDownloadRecordInBatch,
   setDownloadAsComplete,
   getFileMetaHashFromSource,
   updateFileTreeRecord,
@@ -422,6 +423,105 @@ describe('File Utils', () => {
         // close file handlers
         await closeFile(writeHandler);
         await closeFile(sourceHandler);
+      });
+    });
+
+    describe('updateDownloadRecordInBatch', () => {
+      it('should write a contiguous batch of leaves and update records once', async () => {
+        const leafCount = getLeafCount(fileSize, DEFAULT_CHUNK_SIZE);
+        const { registryId } = await createDownloadRecord(db, {
+          tempFilePath: tempFilePath,
+          finalDestination: destinationFilePath,
+          spaceId: spaceId,
+          spacePath: spaceDirectoryPath,
+          spaceFilename: spaceFilename,
+          rootHash: tree.rootHash,
+          leafCount,
+          height: tree.levels.length - 1,
+        });
+
+        const sourceHandler = await openFile(filePath);
+        const size = await getFileSize(filePath);
+        const writeHandler = await openFile(tempFilePath);
+
+        // Use a non-zero starting leaf so offsets are derived from
+        // lastLeafIndex and the batch length rather than assuming index 0.
+        const leafIndexes = [1, 2, 3];
+        const chunks = await Promise.all(
+          leafIndexes.map((leafIndex) =>
+            getFileChunk(sourceHandler, size, leafIndex, DEFAULT_CHUNK_SIZE),
+          ),
+        );
+        const lastLeafIndex = leafIndexes[leafIndexes.length - 1];
+
+        const updateSpy = vi.spyOn(db, 'update');
+        await updateDownloadRecordInBatch(db, {
+          registryId,
+          chunks,
+          lastLeafIndex,
+          fileHandler: writeHandler,
+        });
+
+        // One update for downloadRecord.lastPushedLeaf and one for the
+        // registry metaHash, regardless of the number of chunks in the batch.
+        expect(updateSpy).toHaveBeenCalledTimes(2);
+        updateSpy.mockRestore();
+
+        const tempFileSize = await getFileSize(tempFilePath);
+        for (const leafIndex of leafIndexes) {
+          const written = await getFileChunk(
+            writeHandler,
+            tempFileSize,
+            leafIndex,
+            DEFAULT_CHUNK_SIZE,
+          );
+          expect(hex(hash(written))).toEqual(
+            tree.levels[tree.height][leafIndex].hash,
+          );
+        }
+
+        const download = (await getDownloadRecord(db, registryId))!;
+        expect(download.lastPushedLeaf).toBe(lastLeafIndex);
+
+        const updatedMetaHash = await getFileMetaHash(writeHandler);
+        const updatedRegistry = (await getFileRegistryRecord(db, registryId))!;
+        expect(updatedRegistry.metaHash).toEqual(updatedMetaHash);
+
+        await closeFile(writeHandler);
+        await closeFile(sourceHandler);
+      });
+
+      it('should do nothing for an empty batch', async () => {
+        const { registryId } = await createDownloadRecord(db, {
+          tempFilePath: tempFilePath,
+          finalDestination: destinationFilePath,
+          spaceId: spaceId,
+          spacePath: spaceDirectoryPath,
+          spaceFilename: spaceFilename,
+          rootHash: tree.rootHash,
+          leafCount: getLeafCount(fileSize, DEFAULT_CHUNK_SIZE),
+          height: tree.levels.length - 1,
+        });
+        const writeHandler = await openFile(tempFilePath);
+        const writeSpy = vi.spyOn(writeHandler, 'write');
+        const updateSpy = vi.spyOn(db, 'update');
+
+        await updateDownloadRecordInBatch(db, {
+          registryId,
+          chunks: [],
+          lastLeafIndex: 0,
+          fileHandler: writeHandler,
+        });
+
+        expect(writeSpy).not.toHaveBeenCalled();
+        expect(updateSpy).not.toHaveBeenCalled();
+        writeSpy.mockRestore();
+        updateSpy.mockRestore();
+
+        const download = (await getDownloadRecord(db, registryId))!;
+        expect(download.lastPushedLeaf).toBe(-1);
+
+        await closeFile(writeHandler);
       });
     });
 
