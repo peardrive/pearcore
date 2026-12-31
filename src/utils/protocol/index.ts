@@ -2,13 +2,13 @@
  * Protocol message helpers, split by concern.
  *
  * - `types/` — message and payload types by category
- * - `core.ts` — base message creation, signing, encryption and canonical helpers
+ * - `helper.ts` — base message creation, signing, encryption and canonical helpers
  * - `messages/` — `create[MessageName]` functions, mirroring `src/protocols`
  * - `validators/` — `validate[MessageName]Payload` functions, mirroring `messages/`
  */
 
 export * from './types/index.js';
-export * from './core.js';
+export * from './helper.js';
 export * from './messages/files.js';
 export * from './messages/message.js';
 export * from './messages/profile.js';

@@ -1,18 +1,15 @@
 import * as EVENTS from '@/constants/events.js';
 import {
   isObject,
+  isPlainObject,
   isString,
   nonceIsValid,
   validateTimestamp,
 } from '@/utils/general.js';
+import type { ProtocolRecord, ValidationRule } from '@/utils/general.js';
 import { compareMessageBounds } from '@/utils/message.js';
 import type { MessageBound } from '@/utils/message.js';
-import type { ValidationResult } from '@/utils/validation.js';
-import {
-  isPlainObject,
-  type ProtocolRecord,
-  type ValidationRule,
-} from '../helpers.js';
+import type { ValidationResult } from '@/types/common.js';
 import type { ProtocolMessageLike } from '../types/base.js';
 
 const HEX_64_PATTERN = /^[0-9a-f]{64}$/;

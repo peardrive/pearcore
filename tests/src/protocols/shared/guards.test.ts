@@ -3,7 +3,6 @@ import { describe, it, expect, vi } from 'vitest';
 import * as MESSAGES from '@/constants/messages.js';
 import { hexToUint8 } from '@/utils/crypto';
 import { BaseProtocolHandler } from '@/protocols/base.js';
-import type { EnforcementResult } from '@/protocols/base.js';
 import type { ProtocolContext } from '@/protocols/shared/context.js';
 import {
   canBroadcast,
@@ -15,6 +14,7 @@ import {
 } from '@/protocols/shared/guards.js';
 import type { Guard } from '@/protocols/shared/guards.js';
 import type { SocketManager } from '@/managers/sockets.js';
+import type { StatusResult } from '@/types/common.js';
 
 const alice = 'a'.repeat(64);
 const bob = 'b'.repeat(64);
@@ -34,7 +34,10 @@ class TestHandler extends BaseProtocolHandler {
   run(
     ctx: ProtocolContext,
     guards: readonly Guard[],
-  ): Promise<EnforcementResult> {
+  ): Promise<
+    | StatusResult<'passed'>
+    | Required<StatusResult<'rejected', string>>
+  > {
     return this.enforce(ctx, guards);
   }
 
@@ -235,7 +238,7 @@ describe('protocol guards', () => {
 
       const outcome = await handler.run(context(), [() => null]);
 
-      expect(outcome).toEqual({ result: true });
+      expect(outcome).toEqual({ status: 'passed' });
       expect(reject).not.toHaveBeenCalled();
     });
 
@@ -249,7 +252,7 @@ describe('protocol guards', () => {
         () => 'second failure',
       ]);
 
-      expect(outcome).toEqual({ result: false, reason: 'first failure' });
+      expect(outcome).toEqual({ status: 'rejected', reason: 'first failure' });
       expect(reject).not.toHaveBeenCalled();
     });
 

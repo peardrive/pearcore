@@ -10,6 +10,7 @@ import type { SessionManager } from '@/managers/session.js';
 import type { FilePipelineManager } from '@/managers/files/components/pipelines.js';
 import type { LocalFileWatcher } from '@/managers/files/components/watcher.js';
 import type { Database } from '@/types/database.js';
+import type { OperationResult } from '@/types/common.js';
 
 /** One in-flight delivery task for a file. */
 interface DeliveryTask {
@@ -19,10 +20,7 @@ interface DeliveryTask {
 }
 
 /** Result reported by delivery task creation and completion. */
-export interface DeliveryTaskResult {
-  succeed: boolean;
-  reason: string;
-}
+export type DeliveryTaskResult = OperationResult;
 
 /** Input accepted by {@link FileContentDeliveryManager.createTask}. */
 export interface DeliveryTaskParams {

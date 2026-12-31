@@ -1,6 +1,6 @@
-import type { EventEmitter } from 'node:events';
 import * as EVENTS from '@/constants/events.js';
 import type { BaseProtocolHandler, ProtocolManagers } from '@/protocols/base.js';
+import type { Emitter } from '@/types/emitter.js';
 import { ProfileProtocolHandler } from '@/protocols/profile/update.js';
 import { RejectionProtocolHandler } from '@/protocols/rejection/reject.js';
 import { SpaceHashListHandler } from '@/protocols/space/hashList.js';
@@ -22,7 +22,7 @@ export interface ProtocolMapEntry {
 }
 
 type HandlerConstructor = new (
-  emitter: EventEmitter,
+  emitter: Emitter,
   managers: ProtocolManagers,
 ) => BaseProtocolHandler;
 
@@ -45,7 +45,7 @@ const PROTOCOL_HANDLERS: Record<string, HandlerConstructor> = {
 };
 
 export const ProtocolMapFactory = (
-  emitter: EventEmitter,
+  emitter: Emitter,
   managers: ProtocolManagers,
 ): ProtocolMapEntry[] =>
   Object.entries(PROTOCOL_HANDLERS).map(([type, Handler]) => ({

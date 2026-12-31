@@ -1,4 +1,3 @@
-import type { EventEmitter } from 'node:events';
 import { createChild } from '@/logger.js';
 import {
   listDownloadRecords,
@@ -16,6 +15,7 @@ import { parseFilePath } from '@/utils/parsers.js';
 import { hex, randomNonce } from '@/utils/crypto';
 import type { SpaceRecord } from '@/utils/space.js';
 import type { Database } from '@/types/database.js';
+import type { Emitter } from '@/types/emitter.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { SocketManager } from '@/managers/sockets.js';
 import type { MessageManager } from '@/managers/message.js';
@@ -70,7 +70,7 @@ export interface SpaceFileManagerDependencies {
 }
 
 export class SpaceFileManager {
-  private emitter: EventEmitter;
+  private emitter: Emitter;
   private sessionManager: SpaceFileManagerDependencies['sessionManager'];
   private socketManager: SpaceFileManagerDependencies['socketManager'];
   private messageManager: SpaceFileManagerDependencies['messageManager'];
@@ -88,7 +88,7 @@ export class SpaceFileManager {
   private downloadTasks: Map<string, SpaceDownloadTask>;
 
   constructor(
-    emitter: EventEmitter,
+    emitter: Emitter,
     managers: SpaceFileManagerDependencies,
   ) {
     this.emitter = emitter;

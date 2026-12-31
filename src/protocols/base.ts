@@ -1,4 +1,10 @@
-import type { EventEmitter } from 'node:events';
+import type {
+  Emitter,
+  EmitterEmit,
+  EmitterEventPayloads,
+  ProtocolEventExtra,
+  ProtocolEventName,
+} from '@/types/emitter.js';
 import type { SocketManager } from '@/managers/sockets.js';
 import { FrameTypes, type MuxManager } from '@/managers/multiplexer.js';
 import type { SocketLike } from '@/types/socket.js';
@@ -7,6 +13,7 @@ import type { SpaceFileManager } from '@/managers/files/files.js';
 import type { MessageManager } from '@/managers/message.js';
 import type { SessionManager } from '@/managers/session.js';
 import type { Database } from '@/types/database.js';
+import type { StatusResult } from '@/types/common.js';
 import type { SignedProtocolMessage } from '@/utils/protocol';
 import type { SpacePolicy } from '@/utils/policy.js';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
@@ -48,14 +55,8 @@ export interface ProtocolManagers {
   sync?: NegentropySyncManager;
 }
 
-/**
- * Outcome of running a stack of guards.
- *
- * A rejection always carries the reason that must be sent to the peer, so a
- * handler can never reject a message without one.
- */
-export type EnforcementResult =
-  { result: true; reason?: undefined } | { result: false; reason: string };
+/** Outcome of running a stack of guards. */
+export type { StatusResult };
 
 /**
  * Common base for protocol handlers.
@@ -70,10 +71,10 @@ export class BaseProtocolHandler {
   spaceFileManager: SpaceFileManager;
   muxManager: MuxManager;
   syncManager: NegentropySyncManager | undefined;
-  emitter: EventEmitter;
-  emit: EventEmitter['emit'];
+  emitter: Emitter;
+  emit: EmitterEmit;
 
-  constructor(emitter: EventEmitter, managers: ProtocolManagers) {
+  constructor(emitter: Emitter, managers: ProtocolManagers) {
     this.sessionManager = managers.session;
     this.socketManager = managers.socket;
     this.messageManager = managers.message;
@@ -82,7 +83,7 @@ export class BaseProtocolHandler {
     this.syncManager = managers.sync;
 
     this.emitter = emitter;
-    this.emit = (event, callback) => this.emitter.emit(event, callback);
+    this.emit = this.emitter.emit.bind(this.emitter) as EmitterEmit;
   }
 
   /** Public and secret keys of the local node. */
@@ -122,22 +123,25 @@ export class BaseProtocolHandler {
    *
    * @param ctx - Context of the incoming message.
    * @param guards - Guards to evaluate, in protocol-specific order.
-   * @returns `{ result: true }` when all guards pass, otherwise a failure with
-   * the mandatory rejection reason.
+   * @returns `{ status: 'passed' }` when all guards pass, otherwise
+   * `{ status: 'rejected', reason }` with the mandatory rejection reason.
    */
   protected async enforce(
     ctx: ProtocolContext,
     guards: readonly Guard[],
-  ): Promise<EnforcementResult> {
+  ): Promise<
+    | StatusResult<'passed'>
+    | Required<StatusResult<'rejected', string>>
+  > {
     for (const guard of guards) {
       const reason = await guard(ctx);
 
       if (reason !== null) {
-        return { result: false, reason };
+        return { status: 'rejected', reason };
       }
     }
 
-    return { result: true };
+    return { status: 'passed' };
   }
 
   /**
@@ -236,12 +240,20 @@ export class BaseProtocolHandler {
    * @param ctx - Context of the incoming message.
    * @param extra - Additional event fields.
    */
-  protected emitProtocol(
-    event: string,
+  protected emitProtocol<Name extends ProtocolEventName>(
+    event: Name,
     ctx: ProtocolContext,
-    extra: Record<string, unknown> = {},
+    ...extra: keyof ProtocolEventExtra<Name> extends never
+      ? []
+      : [extra: ProtocolEventExtra<Name>]
   ): void {
-    this.emit(event, { info: ctx.info, message: ctx.message, ...extra });
+    const payload = {
+      info: ctx.info,
+      message: ctx.message,
+      ...((extra as [ProtocolEventExtra<Name>?])[0] ?? {}),
+    } as EmitterEventPayloads[Name];
+
+    this.emit(event, payload);
   }
 
   /**

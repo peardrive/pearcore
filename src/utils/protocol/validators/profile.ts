@@ -1,7 +1,7 @@
 import { topicIsValid } from '@/utils/general.js';
 import { validateProfileContext } from '@/utils/profile.js';
-import type { ValidationResult } from '@/utils/validation.js';
-import type { ValidationRule } from '../helpers.js';
+import type { ValidationResult } from '@/types/common.js';
+import type { ValidationRule } from '@/utils/general.js';
 import type { ProtocolMessageLike } from '../types/base.js';
 
 /**

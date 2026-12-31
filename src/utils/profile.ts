@@ -13,7 +13,7 @@ import {
   validateHexString,
   validateTimestamp,
 } from '@/utils/general.js';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import type { SQL } from 'drizzle-orm';
 import type { Database } from '@/types/database.js';
 

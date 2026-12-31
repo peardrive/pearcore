@@ -1,5 +1,4 @@
 import type { FileHandle } from 'node:fs/promises';
-import type { EventEmitter } from 'node:events';
 import * as EVENTS from '@/constants/events.js';
 import path from 'node:path';
 import { now } from '@/utils/general.js';
@@ -53,6 +52,7 @@ import type {
   CooldownStatus,
 } from '@/managers/files/components/indexing';
 import type { Database } from '@/types/database.js';
+import type { Emitter } from '@/types/emitter.js';
 import type { SessionManager, FilesSession } from '@/managers/session.js';
 import type { FileRecords } from '@/managers/files/components/records.js';
 import type { FileEventBroadcaster } from '@/managers/files/components/events.js';
@@ -118,7 +118,7 @@ export type LocalFileIndexingState =
   | 'deferred';
 
 export class LocalFileRegistry {
-  emitter: Pick<EventEmitter, 'emit'>;
+  emitter: Pick<Emitter, 'emit'>;
   sessionManager: LocalFileRegistryDependencies['sessionManager'];
   fileRecords: LocalFileRegistryDependencies['fileRecords'];
   fileEventBroadcaster: LocalFileRegistryDependencies['fileEventBroadcaster'];
@@ -151,7 +151,7 @@ export class LocalFileRegistry {
   private stopping: boolean;
 
   constructor(
-    emitter: Pick<EventEmitter, 'emit'>,
+    emitter: Pick<Emitter, 'emit'>,
     {
       sessionManager,
       fileRecords,

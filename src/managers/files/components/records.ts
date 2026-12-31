@@ -1,4 +1,3 @@
-import type { EventEmitter } from 'node:events';
 import {
   type FileRecordAddInput,
   type FileRecordDiffInput,
@@ -13,6 +12,7 @@ import {
 } from '@/utils/files';
 import { entries } from '@/utils/general.js';
 import type { SessionManager } from '@/managers/session.js';
+import type { Emitter } from '@/types/emitter.js';
 
 /** Managers required by {@link FileRecords}. */
 export interface FileRecordsDependencies {
@@ -131,7 +131,7 @@ export class FileRecords {
   private fileRecordPolicy: FileRecordPolicy;
 
   constructor(
-    _emitter: EventEmitter,
+    _emitter: Emitter,
     managers: FileRecordsDependencies,
   ) {
     this.sessionManager = managers.sessionManager;

@@ -13,11 +13,12 @@ src/managers/files/components/indexing/
 ├── index.ts      barrel (types, queue, pool, cooldown)
 ├── queue.ts      bounded, path-deduplicated priority queue
 ├── pool.ts       worker-thread pool, batching and inline fallback
-├── types.ts      task/result types and worker protocol re-exports
+├── types.ts      task/result types and worker protocol
+├── worker.ts     indexing worker thread entry point
 └── cooldown.ts   per-file re-index scheduling state
 
 src/utils/files/indexing.ts   per-file hashing and Merkle tree construction
-src/utils/worker.ts     worker lifecycle helpers and the indexing worker entry point
+src/utils/worker.ts     generic worker thread lifecycle helpers
 ```
 
 - **Workers** own file I/O, hashing and Merkle tree construction.

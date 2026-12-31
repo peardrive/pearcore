@@ -1,4 +1,3 @@
-import type { EventEmitter } from 'node:events';
 import * as EVENTS from '@/constants/events.js';
 import { DEFAULT_CHUNK_SIZE } from '@/constants/global.js';
 import { isDefined, now } from '@/utils/general.js';
@@ -18,9 +17,15 @@ import { createChild } from '@/logger.js';
 import { hex, hash } from '@/utils/crypto';
 import { createSpaceFileRecordSignature } from '@/utils/protocol';
 import type { SpaceFileTreeResponseMessage } from '@/utils/protocol/types/files.js';
-import type { SpaceHashListMessage } from '@/utils/protocol/types/space.js';
 import type { MerkleTree } from '@/utils/merkletree.js';
 import type { Database } from '@/types/database.js';
+import type {
+  ConnectionEvent,
+  DisconnectEvent,
+  Emitter,
+  SpaceFileTreeResponseEvent,
+  SpaceHashListEvent,
+} from '@/types/emitter.js';
 import {
   DEFAULT_DOWNLOAD_ADVERTISEMENT,
   type DownloadAdvertisementSession,
@@ -58,27 +63,6 @@ export interface SetDownloadTaskParams {
   finalDestination: string;
 }
 
-/** Incoming `SpaceHashList` event context. */
-interface SpaceHashListEvent {
-  message: SpaceHashListMessage;
-  topics: string[];
-}
-
-/** Incoming `SpaceFileTreeResponse` event context. */
-interface SpaceFileTreeResponseEvent {
-  message: SpaceFileTreeResponseMessage;
-}
-
-/** Incoming `Disconnect` event context. */
-interface DisconnectEvent {
-  publicKey: string;
-}
-
-/** Incoming `Connection` event context. */
-interface ConnectionEvent {
-  publicKey: string;
-}
-
 /** Managers required by {@link SpaceDownloadTask}. */
 export interface SpaceDownloadTaskDependencies {
   sessionManager: Pick<
@@ -95,7 +79,7 @@ export interface SpaceDownloadTaskDependencies {
 }
 
 export class SpaceDownloadTask {
-  emitter: Pick<EventEmitter, 'on' | 'off'>;
+  emitter: Pick<Emitter, 'on' | 'off'>;
   sessionManager: SpaceDownloadTaskDependencies['sessionManager'];
   fileRecords: SpaceDownloadTaskDependencies['fileRecords'];
   fileEventBroadcaster: SpaceDownloadTaskDependencies['fileEventBroadcaster'];
@@ -146,7 +130,7 @@ export class SpaceDownloadTask {
   writer: SequentialWriter | null;
   tracker: ProgressTracker;
 
-  constructor(emitter: Pick<EventEmitter, 'on' | 'off'>, managers: SpaceDownloadTaskDependencies) {
+  constructor(emitter: Pick<Emitter, 'on' | 'off'>, managers: SpaceDownloadTaskDependencies) {
     this.emitter = emitter;
     this.sessionManager = managers.sessionManager;
     this.fileRecords = managers.fileRecords;

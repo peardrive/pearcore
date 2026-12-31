@@ -26,7 +26,7 @@ import {
   isObject,
 } from '@/utils/general.js';
 import type { Binary } from '@/utils/general.js';
-import type { ValidationResult } from '@/utils/validation.js';
+import type { ValidationResult } from '@/types/common.js';
 import { deleteFileRecord } from '@/utils/files';
 import { flushMessageRecords } from '@/utils/message.js';
 import type { Database } from '@/types/database.js';

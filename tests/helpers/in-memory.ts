@@ -7,7 +7,7 @@ import type {
   PeerNetworkOptions,
   PeerSocket,
   PeerTopicSubscription,
-} from '@/types/peer-network.js';
+} from '@/types/network.js';
 
 export interface InMemorySettleOptions {
   timeout?: number;

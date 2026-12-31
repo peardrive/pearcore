@@ -70,7 +70,7 @@ export class SpaceFileEventHandler extends BaseProtocolHandler {
       return;
     }
 
-    const { result, reason } = await this.enforce(ctx, [
+    const { status, reason } = await this.enforce(ctx, [
       // sender must be subscribed to the message topic.
       subscribed(this.socketManager),
       // author must be allowed to broadcast in the space.
@@ -81,7 +81,7 @@ export class SpaceFileEventHandler extends BaseProtocolHandler {
       validPayload(validateSpaceFileEventPayload),
     ]);
 
-    if (!result) {
+    if (status === 'rejected') {
       await this.reject(ctx, reason);
       return;
     }

@@ -8,7 +8,7 @@ import { hash, hex, hexToUint8, validateKeypair } from '@/utils/crypto';
 import type {
   PeerNetworkFactory,
   PeerSocket,
-} from '@/types/peer-network.js';
+} from '@/types/network.js';
 
 /**
  * Get all IPv4 addresses from network interfaces.
