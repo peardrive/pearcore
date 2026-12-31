@@ -78,15 +78,15 @@ function space(overrides: Record<string, unknown> = {}) {
 
 describe('protocol guards', () => {
   describe('notRelayed', () => {
-    it('allows a message authored by the connected peer', () => {
-      expect(notRelayed(context())).toBeNull();
+    it('allows a message authored by the connected peer', async () => {
+      expect(await notRelayed(context())).toBeNull();
     });
 
-    it('rejects a relayed message', () => {
+    it('rejects a relayed message', async () => {
       const ctx = context();
       ctx.message.publicKey = bob;
 
-      expect(notRelayed(ctx)).toBe(MESSAGES.NO_RELAY_MESSAGE);
+      expect(await notRelayed(ctx)).toBe(MESSAGES.NO_RELAY_MESSAGE);
     });
   });
 
@@ -120,56 +120,58 @@ describe('protocol guards', () => {
       };
     }
 
-    it('passes when the connection includes the message topic', () => {
+    it('passes when the connection includes the message topic', async () => {
       expect(
-        subscribed(socketManager())(withConnectionTopics([topic])),
+        await subscribed(socketManager())(withConnectionTopics([topic])),
       ).toBeNull();
     });
 
-    it('passes when the peer announced the message topic', () => {
-      expect(subscribed(socketManager([topic]))(contextOnTopic())).toBeNull();
+    it('passes when the peer announced the message topic', async () => {
+      expect(
+        await subscribed(socketManager([topic]))(contextOnTopic()),
+      ).toBeNull();
     });
 
-    it('rejects when neither source includes the message topic', () => {
+    it('rejects when neither source includes the message topic', async () => {
       const ctx = withConnectionTopics(['b'.repeat(64)]);
 
-      expect(subscribed(socketManager(['c'.repeat(64)]))(ctx)).toBe(
+      expect(await subscribed(socketManager(['c'.repeat(64)]))(ctx)).toBe(
         MESSAGES.NOT_SUBSCRIBED_MESSAGE,
       );
     });
 
-    it('uses a custom topic resolver', () => {
+    it('uses a custom topic resolver', async () => {
       const other = 'c'.repeat(64);
       const ctx = withConnectionTopics([other]);
 
-      expect(subscribed(socketManager(), () => other)(ctx)).toBeNull();
+      expect(await subscribed(socketManager(), () => other)(ctx)).toBeNull();
     });
 
-    it('rejects when no topic information is available', () => {
-      expect(subscribed(socketManager())(contextOnTopic())).toBe(
+    it('rejects when no topic information is available', async () => {
+      expect(await subscribed(socketManager())(contextOnTopic())).toBe(
         MESSAGES.NOT_SUBSCRIBED_MESSAGE,
       );
     });
   });
 
   describe('validPayload', () => {
-    it('passes when the validator passes', () => {
+    it('passes when the validator passes', async () => {
       const guard = validPayload(() => ({ isValid: true, reason: 'ok' }));
-      expect(guard(context())).toBeNull();
+      expect(await guard(context())).toBeNull();
     });
 
-    it('rejects with the validator reason', () => {
+    it('rejects with the validator reason', async () => {
       const guard = validPayload(() => ({
         isValid: false,
         reason: 'bad payload',
       }));
 
-      expect(guard(context())).toBe('bad payload');
+      expect(await guard(context())).toBe('bad payload');
     });
   });
 
   describe('canRead', () => {
-    it('checks the sender by default', () => {
+    it('checks the sender by default', async () => {
       const ctx = context();
       const policy = space({
         publicKey: bob,
@@ -177,10 +179,10 @@ describe('protocol guards', () => {
         readWhitelist: [alice],
       });
 
-      expect(canRead(policy)(ctx)).toBeNull();
+      expect(await canRead(policy)(ctx)).toBeNull();
     });
 
-    it('can check the author instead of the sender', () => {
+    it('can check the author instead of the sender', async () => {
       const ctx = context();
       ctx.message.publicKey = bob;
       const policy = space({
@@ -188,14 +190,14 @@ describe('protocol guards', () => {
         readWhitelist: [],
       });
 
-      expect(canRead(policy, 'author')(ctx)).toBe(
+      expect(await canRead(policy, 'author')(ctx)).toBe(
         MESSAGES.READ_PERMISSION_NOT_ALLOWED_MESSAGE,
       );
     });
   });
 
   describe('canBroadcast', () => {
-    it('checks the author by default', () => {
+    it('checks the author by default', async () => {
       const ctx = context();
       ctx.message.publicKey = bob;
       const policy = space({
@@ -204,12 +206,12 @@ describe('protocol guards', () => {
         broadcastWhitelist: [alice],
       });
 
-      expect(canBroadcast(policy)(ctx)).toBe(
+      expect(await canBroadcast(policy)(ctx)).toBe(
         MESSAGES.BROADCAST_PERMISSION_NOT_ALLOWED_MESSAGE,
       );
     });
 
-    it('can check the sender instead', () => {
+    it('can check the sender instead', async () => {
       const ctx = context();
       ctx.message.publicKey = bob;
       const policy = space({
@@ -217,7 +219,7 @@ describe('protocol guards', () => {
         broadcastWhitelist: [alice],
       });
 
-      expect(canBroadcast(policy, 'sender')(ctx)).toBeNull();
+      expect(await canBroadcast(policy, 'sender')(ctx)).toBeNull();
     });
   });
 

@@ -79,15 +79,10 @@ function isBroadcastAllowed(
  * @param ctx - Context of the incoming message.
  * @returns The rejection reason, or `null` when the message is not relayed.
  */
-export function notRelayed(ctx: ProtocolContext): GuardResult {
-  const authoredBySender = ctx.message.publicKey === ctx.senderPublicKey;
-
-  if (authoredBySender) {
-    return null;
-  }
-
-  return MESSAGES.NO_RELAY_MESSAGE;
-}
+export const notRelayed: Guard = verified(
+  (ctx) => ctx.message.publicKey === ctx.senderPublicKey,
+  MESSAGES.NO_RELAY_MESSAGE,
+);
 
 /**
  * Checks that the delivering peer is subscribed to a topic.
@@ -107,12 +102,12 @@ export function subscribed(
   socketManager: SocketManager,
   topic: TopicResolver = (ctx) => ctx.message.topic,
 ): Guard {
-  return function subscribedGuard(ctx: ProtocolContext): GuardResult {
+  return verified((ctx) => {
     const expectedTopic = topic(ctx);
     const connectionTopics = (ctx.info.topics ?? []).map((item) => hex(item));
 
     if (connectionTopics.includes(expectedTopic)) {
-      return null;
+      return true;
     }
 
     let announcedTopics: string[];
@@ -123,12 +118,8 @@ export function subscribed(
       announcedTopics = [];
     }
 
-    if (announcedTopics.includes(expectedTopic)) {
-      return null;
-    }
-
-    return MESSAGES.NOT_SUBSCRIBED_MESSAGE;
-  };
+    return announcedTopics.includes(expectedTopic);
+  }, MESSAGES.NOT_SUBSCRIBED_MESSAGE);
 }
 
 /**
@@ -141,11 +132,7 @@ export function validPayload(validate: PayloadValidator): Guard {
   return function payloadGuard(ctx: ProtocolContext): GuardResult {
     const validation = validate(ctx.message);
 
-    if (validation.isValid) {
-      return null;
-    }
-
-    return validation.reason;
+    return validation.isValid ? null : validation.reason;
   };
 }
 
@@ -160,13 +147,10 @@ export function canRead(
   space: SpacePolicy,
   subject: PermissionSubject = 'sender',
 ): Guard {
-  return function readGuard(ctx: ProtocolContext): GuardResult {
-    if (isReadAllowed(ctx, space, subject)) {
-      return null;
-    }
-
-    return MESSAGES.READ_PERMISSION_NOT_ALLOWED_MESSAGE;
-  };
+  return verified(
+    (ctx) => isReadAllowed(ctx, space, subject),
+    MESSAGES.READ_PERMISSION_NOT_ALLOWED_MESSAGE,
+  );
 }
 
 /**
@@ -180,32 +164,25 @@ export function canBroadcast(
   space: SpacePolicy,
   subject: PermissionSubject = 'author',
 ): Guard {
-  return function broadcastGuard(ctx: ProtocolContext): GuardResult {
-    if (isBroadcastAllowed(ctx, space, subject)) {
-      return null;
-    }
-
-    return MESSAGES.BROADCAST_PERMISSION_NOT_ALLOWED_MESSAGE;
-  };
+  return verified(
+    (ctx) => isBroadcastAllowed(ctx, space, subject),
+    MESSAGES.BROADCAST_PERMISSION_NOT_ALLOWED_MESSAGE,
+  );
 }
 
 /**
- * Creates a guard from an asynchronous signature or membership check.
+ * Creates a guard from a signature, membership or policy check.
  *
  * @param check - Returns true when the condition holds.
  * @param reason - Rejection reason sent when the check fails.
  * @returns A guard that yields `reason` on failure.
  */
 export function verified(
-  check: (ctx: ProtocolContext) => Promise<boolean>,
+  check: (ctx: ProtocolContext) => boolean | Promise<boolean>,
   reason: string,
 ): Guard {
-  return async function verifiedGuard(
-    ctx: ProtocolContext,
-  ): Promise<GuardResult> {
-    const passed = await check(ctx);
-
-    if (passed) {
+  return async function verifiedGuard(ctx: ProtocolContext): Promise<GuardResult> {
+    if (await check(ctx)) {
       return null;
     }
 
