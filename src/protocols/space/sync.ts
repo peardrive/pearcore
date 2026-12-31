@@ -1,11 +1,12 @@
 import * as MESSAGES from '@/constants/messages.js';
 import * as EVENTS from '@/constants/events.js';
-import {
-  SPACE_SYNC_STATES,
-  type SpaceSyncAction,
-} from '@/constants/space.js';
+import { SPACE_SYNC_STATES, type SpaceSyncAction } from '@/constants/space.js';
 import { BaseProtocolHandler } from '@/protocols/base.js';
-import type { PeerInfo, ProtocolMessage, ProtocolSocket } from '@/protocols/base.js';
+import type {
+  PeerInfo,
+  ProtocolMessage,
+  ProtocolSocket,
+} from '@/protocols/base.js';
 import {
   getSpaceTopicHash,
   querySpace,
@@ -14,21 +15,14 @@ import {
 } from '@/utils/space.js';
 import type { SpacePayload, SpaceWithWhitelists } from '@/utils/space.js';
 import type { SpaceSyncPayload } from '@/utils/protocol/types/space.js';
-import {
-  isTimestampEqual,
-  isTimestampNewer,
-  stripIds,
-} from '@/utils/general.js';
+import { isTimestampEqual, isTimestampNewer } from '@/utils/general.js';
 import { publicKeyIsAllowedToRead } from '@/utils/policy.js';
 import {
   createSpaceFileEventMessage,
   createSpaceSyncMessage,
   validateSpaceSyncMessagePayload,
 } from '@/utils/protocol';
-import {
-  deleteShareLink,
-  queryShareLink,
-} from '@/utils/sharelink.js';
+import { deleteShareLink, queryShareLink } from '@/utils/sharelink.js';
 import type { ProtocolContext } from '@/protocols/shared/context.js';
 import {
   canRead,
@@ -108,10 +102,13 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
       // author must be allowed to read the advertised space.
       canRead(message.payload, 'author'),
       // message topic must match the advertised space.
-      (context) =>
-        context.message.topic === getSpaceTopicHash(context.message.payload)
-          ? null
-          : MESSAGES.NOT_SUBSCRIBED_MESSAGE,
+      verified(
+        async (context) => {
+          const computedTopic = getSpaceTopicHash(context.message.payload);
+          return context.message.topic === computedTopic;
+        },
+        MESSAGES.NOT_SUBSCRIBED_MESSAGE,
+      ),
     ]);
 
     if (status === 'rejected') {
