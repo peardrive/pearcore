@@ -1,6 +1,6 @@
 import type { FileHandle } from 'node:fs/promises';
 import { isNumber } from '@/utils/general.js';
-import { updateDownloadRecord } from '@/utils/files';
+import { updateDownloadRecordInBatch } from '@/utils/files';
 import type { Database } from '@/types/database.js';
 import type { StatusResult } from '@/types/common.js';
 
@@ -94,25 +94,33 @@ export class SequentialWriter {
    * were written, or `idle` when nothing was ready.
    */
   async flush(): Promise<SequentialWriterFlushResult> {
-    let wrote = false;
+    const chunks: Buffer[] = [];
+    const startLeaf = this.nextExpectedLeaf;
+    let cursor = startLeaf;
 
-    while (this.buffer.has(this.nextExpectedLeaf)) {
-      const chunk = this.buffer.get(this.nextExpectedLeaf);
-      this.buffer.delete(this.nextExpectedLeaf);
+    while (this.buffer.has(cursor)) {
+      chunks.push(this.buffer.get(cursor)!);
+      cursor++;
+    }
 
-      await updateDownloadRecord(this.db, {
+    if (chunks.length > 0) {
+      const lastLeafIndex = cursor - 1;
+
+      await updateDownloadRecordInBatch(this.db, {
         registryId: this.registryId!,
-        leafIndex: this.nextExpectedLeaf,
-        leafContent: chunk!,
+        chunks,
+        lastLeafIndex,
         fileHandler: this.fileHandler!,
       });
 
-      this.nextExpectedLeaf++;
-      wrote = true;
+      for (let leafIndex = startLeaf; leafIndex <= lastLeafIndex; leafIndex++) {
+        this.buffer.delete(leafIndex);
+      }
+      this.nextExpectedLeaf = cursor;
     }
 
     if (this.nextExpectedLeaf >= this.leafCount!) return { status: 'complete' };
-    return { status: wrote ? 'progress' : 'idle' };
+    return { status: chunks.length > 0 ? 'progress' : 'idle' };
   }
 
   async close(): Promise<void> {

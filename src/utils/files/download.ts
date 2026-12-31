@@ -36,6 +36,15 @@ export interface UpdateDownloadRecordInput {
   fileHandler: fs.FileHandle;
 }
 
+/** Input required to write a contiguous batch of downloaded leaves. */
+export interface UpdateDownloadRecordInBatchInput {
+  registryId: number;
+  chunks: Array<Buffer | Uint8Array>;
+  /** Index of the final leaf in `chunks`. */
+  lastLeafIndex: number;
+  fileHandler: fs.FileHandle;
+}
+
 /**
  * Lists the registry IDs that still have an unfinished download record.
  *
@@ -185,13 +194,45 @@ export async function updateDownloadRecord(
 ): Promise<void> {
   const { registryId, leafIndex, leafContent, fileHandler } = params;
 
-  const offset = leafIndex * DEFAULT_CHUNK_SIZE;
+  await updateDownloadRecordInBatch(db, {
+    registryId,
+    chunks: [leafContent],
+    lastLeafIndex: leafIndex,
+    fileHandler,
+  });
+}
 
-  await fileHandler.write(leafContent, 0, leafContent.length, offset);
+/**
+ * Write a contiguous batch of downloaded leaves and update the download record
+ * once for the whole batch.
+ *
+ * `chunks` are treated as consecutive leaves ending at `lastLeafIndex`, so the
+ * final write always advances `lastPushedLeaf` to `lastLeafIndex`.
+ *
+ * @param db - Drizzle database instance.
+ * @param params - Input for writing a batch of downloaded leaves.
+ * @param params.registryId - The file registry ID.
+ * @param params.chunks - Raw bytes for consecutive leaves, in leaf order.
+ * @param params.lastLeafIndex - The leaf index of the final chunk.
+ * @param params.fileHandler - The write file handler.
+ */
+export async function updateDownloadRecordInBatch(
+  db: Database,
+  params: UpdateDownloadRecordInBatchInput,
+): Promise<void> {
+  const { registryId, chunks, lastLeafIndex, fileHandler } = params;
+  if (chunks.length === 0) return;
+
+  const firstLeafIndex = lastLeafIndex - chunks.length + 1;
+
+  for (const [index, chunk] of chunks.entries()) {
+    const offset = (firstLeafIndex + index) * DEFAULT_CHUNK_SIZE;
+    await fileHandler.write(chunk, 0, chunk.length, offset);
+  }
 
   await db
     .update(downloadRecord)
-    .set({ lastPushedLeaf: leafIndex })
+    .set({ lastPushedLeaf: lastLeafIndex })
     .where(eq(downloadRecord.registryId, registryId));
 
   const metaHash = await getFileMetaHash(fileHandler);
