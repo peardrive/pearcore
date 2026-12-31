@@ -107,6 +107,11 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
       subscribed(this.socketManager),
       // author must be allowed to read the advertised space.
       canRead(message.payload, 'author'),
+      // message topic must match the advertised space.
+      (context) =>
+        context.message.topic === getSpaceTopicHash(context.message.payload)
+          ? null
+          : MESSAGES.NOT_SUBSCRIBED_MESSAGE,
     ]);
 
     if (status === 'rejected') {
@@ -116,7 +121,11 @@ export class SpaceSyncHandler extends BaseProtocolHandler {
 
     const spaceTopicHash = getSpaceTopicHash(message.payload);
 
-    const sharelinkQuery = await queryShareLink(this.db, {}); // list all records
+    const sharelinkQuery = await queryShareLink(this.db, {
+      spaceName: message.payload.spaceName,
+      publicKey: message.payload.publicKey,
+      nonce: message.payload.nonce,
+    });
     const spaceQuery = await querySpace(this.db, {
       spaceName: message.payload.spaceName,
       publicKey: message.payload.publicKey,
