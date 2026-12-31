@@ -24,7 +24,7 @@ import {
 import { SpaceSyncHandler } from '@/protocols/space/sync.js';
 import { now, stripIds } from '@/utils/general.js';
 import { hex, randomNonce } from '@/utils/crypto';
-import { saveShareLink } from '@/utils/sharelink.js';
+import { queryShareLink, saveShareLink } from '@/utils/sharelink.js';
 import type { SpaceInput } from '@/utils/space.js';
 
 async function getExistingSpace(db: any, spaceId: number) {
@@ -432,6 +432,126 @@ describe('Space Protocols', () => {
       expect(await spaceIdIn(outlierDB)).toBeUndefined();
       expect(inboxOf(standby).of(EVENTS.SpaceSync)).toEqual([]);
       expect(inboxOf(outlier).of(EVENTS.SpaceSync)).toEqual([]);
+    });
+    it('should only delete the matching pending sharelink on FIRST_ENCOUNTER', async () => {
+      const { spaceId } = await createSpaceForPublicKey(
+        primaryDB,
+        spaceParams,
+        primary.secretKey,
+      );
+      const space = await getExistingSpace(primaryDB, spaceId);
+
+      // secondary holds pending sharelinks for two distinct spaces
+      const otherSharelink = {
+        spaceName: 'other-pending-space',
+        publicKey: primary.publicKey,
+        nonce: hex(randomNonce()),
+      };
+      await saveShareLink(secondaryDB, {
+        spaceName: space.spaceName,
+        publicKey: space.publicKey,
+        nonce: space.nonce,
+      });
+      await saveShareLink(secondaryDB, otherSharelink);
+
+      await connectProtocolNodes(factory, spaceTopicHash, cores);
+      await expectConverged(secondaryDB, space);
+
+      const remaining = await queryShareLink(secondaryDB, {});
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0]).toMatchObject(otherSharelink);
+    });
+
+    it('should reject SpaceSync when only an unrelated sharelink is pending', async () => {
+      const { spaceId } = await createSpaceForPublicKey(
+        primaryDB,
+        spaceParams,
+        primary.secretKey,
+      );
+      const space = await getExistingSpace(primaryDB, spaceId);
+
+      const otherSharelink = {
+        spaceName: 'unrelated-space',
+        publicKey: primary.publicKey,
+        nonce: hex(randomNonce()),
+      };
+      await saveShareLink(secondaryDB, otherSharelink);
+      await connectEmpty();
+
+      const actions = recordActions();
+      await deliverMessage(
+        secondary,
+        primary,
+        await syncMessage(space, primary),
+      );
+      await factory.settle();
+
+      expect(await spaceIdIn(secondaryDB)).toBeUndefined();
+      expect(actions.secondary).not.toContain(
+        SpaceSyncHandler.STATES.FIRST_ENCOUNTER,
+      );
+      const remaining = await queryShareLink(secondaryDB, {});
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0]).toMatchObject(otherSharelink);
+      const replies = inboxOf(primary).of(EVENTS.Reject, secondary);
+      expect(replies).toHaveLength(1);
+      expect(replies[0].message.payload.reason).toEqual(
+        MESSAGES.SPACE_NOT_FOUND_MESSAGE,
+      );
+    });
+
+    it('should preserve unrelated sharelinks when syncing an existing space', async () => {
+      const { spaceId } = await createSpaceForPublicKey(
+        primaryDB,
+        spaceParams,
+        primary.secretKey,
+      );
+      const space = await getExistingSpace(primaryDB, spaceId);
+      await upsertSpace(secondaryDB, space as never);
+
+      // each pending sharelink differs from the synced space in only one field
+      const unmatched = [
+        {
+          spaceName: 'another-space',
+          publicKey: space.publicKey,
+          nonce: space.nonce,
+        },
+        {
+          spaceName: space.spaceName,
+          publicKey: standby.publicKey,
+          nonce: space.nonce,
+        },
+        {
+          spaceName: space.spaceName,
+          publicKey: space.publicKey,
+          nonce: hex(randomNonce()),
+        },
+      ];
+      for (const sharelink of unmatched) {
+        await saveShareLink(secondaryDB, sharelink);
+      }
+      await saveShareLink(secondaryDB, {
+        spaceName: space.spaceName,
+        publicKey: space.publicKey,
+        nonce: space.nonce,
+      });
+
+      await connectEmpty();
+      await deliverMessage(
+        secondary,
+        primary,
+        await syncMessage(space, primary),
+      );
+      await factory.settle();
+
+      const remaining = await queryShareLink(secondaryDB, {});
+      expect(
+        remaining.map(({ spaceName, publicKey, nonce }) => ({
+          spaceName,
+          publicKey,
+          nonce,
+        })),
+      ).toEqual(unmatched);
     });
   });
 });
