@@ -9,6 +9,11 @@ import { DEFAULT_ACCOUNT_DIR } from '@/constants/global.js';
 import { initializeManagers } from '@/managers/initialization.js';
 import type { PeerNetworkFactory } from '@/types/network.js';
 import type { Emitter, EmitterEvents } from '@/types/emitter.js';
+import { setAccessPolicy } from '@/utils/policy.js';
+import type { AccessPolicy } from '@/utils/policy.js';
+
+export type { AccessPolicy, AccessResource, SpaceVerb } from '@/utils/policy.js';
+export { setAccessPolicy, getAccessPolicy } from '@/utils/policy.js';
 
 export interface CreateCoreOptions {
   rootPath?: string;
@@ -22,6 +27,11 @@ export interface CreateCoreOptions {
    * Defaults to HyperDHT/Hyperswarm. Intended for custom deployments and tests.
    */
   peerNetworkFactory?: PeerNetworkFactory;
+  /**
+   * Who may do what in a space, asked before PearCore's own rules (experimental, branch `rkey`). A policy that
+   * answers `undefined` for a space leaves that space to PearCore's rules.
+   */
+  accessPolicy?: AccessPolicy;
 }
 
 export interface CoreServices {
@@ -53,7 +63,9 @@ export async function createCore({
   bootstrap = null,
   user = null,
   peerNetworkFactory = undefined,
+  accessPolicy = undefined,
 }: CreateCoreOptions = {}): Promise<CoreServices> {
+  if (accessPolicy) setAccessPolicy(accessPolicy);
   const emitter = new EventEmitter<EmitterEvents>();
   const managers = initializeManagers(emitter, { peerNetworkFactory });
   const space = new SpaceService(emitter, { managers });
